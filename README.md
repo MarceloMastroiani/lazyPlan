@@ -1,34 +1,27 @@
 # 💤 LazyPlan
 
-TUI (interfaz de terminal) para capturar y gestionar ideas de proyectos, sin salir de la consola. Anotá una idea en 5 segundos, hacé seguimiento de su estado, y creá el repo en GitHub cuando estés listo para arrancar — todo desde el teclado.
+[![PyPI](https://img.shields.io/pypi/v/lazyplan)](https://pypi.org/project/lazyplan/)
 
-<!--![status](https://img.shields.io/badge/status-en%20desarrollo-yellow)
-![python](https://img.shields.io/badge/python-3.11%2B-blue)
-![textual](https://img.shields.io/badge/built%20with-Textual-8839ef)-->
+TUI para capturar y gestionar ideas de proyectos, directo desde la terminal.
 
----
+Cuando se te ocurre una idea, no necesitás abrir un editor de texto ni un doc en la nube: la anotás en segundos, con stack tecnológico, estado y links, y seguís trabajando. Cuando la idea madura, LazyPlan te ayuda a llevarla a código real: crea la carpeta del proyecto y el repositorio en GitHub sin salir de la TUI.
 
-## ✨ Características
+## ✨ Features
 
-- **Captura rápida de ideas** desde la TUI o directo desde la terminal (`lazyplan new`).
-- **Estados de proyecto**: 🟡 Cruda · 🟢 Activa · ⚪ Pausada · 🔴 Descartada.
-- **Búsqueda y filtros** en tiempo real por título, descripción o stack.
-- **Vista de detalle** con toda la info del proyecto.
-- **Editor integrado** para crear y modificar proyectos sin salir de la app.
-- **Integración con GitHub CLI (`gh`)**: creá un repositorio (público o privado) directamente desde la TUI, sin abrir el navegador.
-- **Persistencia local** en JSON, sin bases de datos ni servicios externos.
-- Tema oscuro propio (`onyx-violet`) 🎨
+- **Lista de proyectos** con búsqueda y filtro por estado
+- **Vista de detalle** con toda la información del proyecto
+- **Crear y editar** proyectos con formulario completo (título, descripción, stack, estado, links)
+- **Captura rápida por CLI** (`lazyplan new`) sin abrir la TUI
+- **Scaffolding de carpetas** — crea la estructura del proyecto (`src/`, `docs/`, `README.md`) con un atajo
+- **Integración con GitHub CLI** — crea el repositorio (público o privado) y hace el push inicial desde la TUI
+- **Tema propio** (Onyx + Violet) sobre Textual
+- **Persistencia local** en JSON, sin backend ni cuenta
 
----
+## 📦 Instalación
 
-## 📦 Requisitos
+Requisitos: Python 3.11+ y, opcionalmente, [GitHub CLI](https://cli.github.com/) (`gh`) si vas a usar la integración con GitHub.
 
-- Python **3.11** o superior
-- [GitHub CLI (`gh`)](https://cli.github.com/) instalado y autenticado — **solo si** querés usar la creación de repos desde la app (`ctrl+g`). El resto de LazyPlan funciona sin `gh`.
-
----
-
-## 🚀 Instalación
+LazyPlan está publicado en [PyPI](https://pypi.org/project/lazyplan/).
 
 ### Con pipx (recomendado)
 
@@ -45,153 +38,148 @@ pip install lazyplan
 ### Desde el código fuente
 
 ```bash
-git clone https://github.com/tu-usuario/lazyplan.git
+git clone https://github.com/MarceloMastroiani/lazyplan
 cd lazyplan
+
+python -m venv .venv
+source .venv/bin/activate    # Windows: .venv\Scripts\activate
+
 pip install -e .
 ```
 
----
-
-## 🕹️ Uso
-
-### Abrir la TUI
+Si vas a crear repositorios desde LazyPlan, autenticá `gh` una sola vez:
 
 ```bash
+gh auth login
+```
+
+## 🚀 Uso
+
+```bash
+# Abrir la TUI
 lazyplan
-```
 
-### Crear un proyecto sin abrir la TUI
+# Captura rápida sin abrir la TUI
+lazyplan new -t "Mi idea" -s "Python, Textual" -d "Descripción breve" --status cruda
 
-```bash
-lazyplan new -t "Mi idea genial" -s "python,textual" -d "Una app de terminal" --status cruda
-```
-
-| Opción | Descripción |
-|---|---|
-| `-t`, `--title` | Título del proyecto **(obligatorio)** |
-| `-s`, `--stack` | Tecnologías, separadas por coma |
-| `-d`, `--desc` | Descripción breve |
-| `--status` | Estado inicial: `cruda`, `activa`, `pausada`, `descartada` (default: `cruda`) |
-
-### Listar proyectos desde la terminal
-
-```bash
+# Listar proyectos en la terminal
 lazyplan ls
 ```
 
----
+## ⌨️ Atajos de teclado
 
-## ⌨️ Atajos de teclado (dentro de la TUI)
-
-**Pantalla principal**
+### Lista de proyectos
 
 | Tecla | Acción |
 |---|---|
 | `n` | Nuevo proyecto |
 | `enter` | Ver detalle |
-| `e` | Editar proyecto |
-| `d` | Eliminar proyecto |
-| `j` / `k` | Mover cursor abajo / arriba |
+| `e` | Editar |
+| `d` | Eliminar |
+| `j` / `k` | Navegar abajo / arriba |
 | `ctrl+f` | Buscar |
-| `esc` | Limpiar búsqueda |
+| `escape` | Limpiar búsqueda |
 | `q` | Salir |
 
-**Detalle del proyecto**
+### Detalle del proyecto
 
 | Tecla | Acción |
 |---|---|
 | `e` | Editar |
 | `d` | Eliminar |
+| `f` | Crear carpeta del proyecto |
 | `ctrl+g` | Crear repositorio en GitHub |
-| `esc` | Volver |
+| `escape` | Volver a la lista |
 
-**Editor**
+### Editor (crear / editar)
 
 | Tecla | Acción |
 |---|---|
 | `ctrl+s` | Guardar |
-| `esc` | Cancelar |
+| `escape` | Cancelar |
 
----
+### Confirmación de eliminado
 
-## 💾 Dónde se guardan los datos
+| Tecla | Acción |
+|---|---|
+| `y` | Confirmar |
+| `escape` | Cancelar |
 
-LazyPlan guarda todo en un archivo JSON local, sin necesidad de conexión a internet ni servicios externos:
+## 🗂 Estados de un proyecto
+
+| Estado | Significado |
+|---|---|
+| 🟡 Cruda | Idea sin desarrollar todavía |
+| 🟢 Activa | En desarrollo |
+| ⚪ Pausada | En espera |
+| 🔴 Descartada | Abandonada |
+
+## 🏗 Arquitectura
+
+```
+lazyplan/
+├── pyproject.toml
+├── README.md
+└── lazyplan/
+    ├── app.py                    # App principal — tema, screens, operaciones de datos
+    ├── cli.py                    # Comandos: lazyplan / lazyplan new / lazyplan ls
+    ├── models.py                 # Dataclass Project + enum Status
+    ├── storage.py                # Persistencia en JSON
+    ├── folders.py                # Scaffolding y borrado de carpetas de proyecto
+    ├── github.py                 # Integración con GitHub CLI (gh)
+    ├── lazyplan.tcss              # Estilos (tema Onyx + Violet)
+    └── screens/
+        ├── base.py               # BaseScreen / LazyPlanModalScreen (acceso tipado a la app)
+        ├── main.py                # Lista de proyectos
+        ├── detail.py              # Vista de detalle
+        ├── editor.py              # Crear / editar proyecto
+        ├── confirm_delete.py      # Modal de confirmación
+        ├── folder_screen.py       # Modal para crear la carpeta del proyecto
+        └── github_screen.py       # Modal para crear el repo en GitHub
+```
+
+### Cómo se guardan los datos
+
+Los proyectos se persisten en:
 
 ```
 ~/.local/share/lazyplan/projects.json
 ```
 
----
+Cada proyecto tiene: `id`, `title`, `description`, `stack`, `status`, `links`, `github_url`, `folder_path`, `created_at` y `updated_at`.
 
-## 🏗️ Estructura del proyecto
+### Carpetas de proyecto
 
-```
-lazyplan/
-├── lazyplan/
-│   ├── app.py              # App principal de Textual
-│   ├── cli.py               # Entry point y comandos (typer)
-│   ├── models.py             # Modelo Project / Status
-│   ├── storage.py            # Persistencia en JSON
-│   ├── github.py             # Integración con GitHub CLI
-│   ├── lazyplan.tcss          # Estilos (Textual CSS)
-│   └── screens/
-│       ├── main.py           # Listado principal
-│       ├── detail.py          # Vista de detalle
-│       ├── editor.py          # Crear/editar proyecto
-│       ├── confirm_delete.py   # Confirmación de borrado
-│       └── github_screen.py    # Modal de creación de repo
-└── pyproject.toml
-```
+Por defecto, las carpetas se crean en `~/Proyectos/<slug-del-titulo>/`, con subcarpetas `src/` y `docs/`, y un `README.md` inicial con el título y la descripción del proyecto.
 
----
+### Integración con GitHub
 
-## 🛠️ Desarrollo
+Al presionar `ctrl+g` desde el detalle de un proyecto, LazyPlan:
 
-Cloná el repo e instalá las dependencias de desarrollo (incluye herramientas de build y empaquetado):
+1. Verifica que `gh` esté instalado y autenticado
+2. Te deja elegir si el repo es público o privado
+3. Crea el repositorio con `gh repo create`
+4. Si el proyecto ya tiene una carpeta local, hace `git init`, `commit` y `push` inicial automáticamente
+5. Guarda la URL del repo en el proyecto
 
-```bash
-git clone https://github.com/tu-usuario/lazyplan.git
-cd lazyplan
-pip install -e ".[dev]"
-```
+Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo instalarlo y autenticarte en vez de fallar silenciosamente.
 
-Correr la app en modo desarrollo:
+## 🛠 Stack
 
-```bash
-python -m lazyplan.cli
-```
+- **Python 3.11+**
+- **[Textual](https://textual.textualize.io/)** — framework de la TUI
+- **[Typer](https://typer.tiangolo.com/)** — CLI (`lazyplan new`, `lazyplan ls`)
+- **JSON** — persistencia local, sin base de datos externa
+- **GitHub CLI (`gh`)** — creación de repositorios (opcional)
 
-### Generar el paquete
+## 🗺 Roadmap
 
-```bash
-python -m build
-```
-
-### Publicar en PyPI
-
-```bash
-twine upload dist/*
-```
-
----
-
-## 🤝 Contribuir
-
-Las contribuciones son bienvenidas. Si encontrás un bug o tenés una idea:
-
-1. Abrí un issue describiendo el problema o la propuesta.
-2. Forkeá el repo y creá una rama (`git checkout -b feature/mi-mejora`).
-3. Hacé tus cambios y abrí un Pull Request.
-
----
+- [ ] Stack picker visual con categorías (Backend, Frontend, DevOps, DB)
+- [ ] Templates de proyecto (NestJS API, React App, etc.)
+- [ ] Abrir el proyecto en el editor (`code .` / `zed .`) desde el detalle
+- [ ] Exportar proyectos a Markdown
+- [ ] Migración opcional a SQLite
 
 ## 📄 Licencia
 
-Este proyecto no tiene licencia definida todavía. Si pensás distribuirlo o aceptar contribuciones externas, considerá agregar una (por ejemplo, [MIT](https://choosealicense.com/licenses/mit/)).
-
----
-
-## ✍️ Autor
-
-**Marcelo Mastroiani** — mastroianimarcelo04@gmail.com
+Este proyecto es de uso personal. Sentite libre de forkearlo y adaptarlo a tu propio flujo.
