@@ -330,3 +330,50 @@ GithubScreen {
 #gh-buttons Button {
     margin-right: 2;
 }
+
+/* ── Folder modal ───────────────────────────────────────── */
+
+FolderScreen {
+    align: center middle;
+}
+
+#folder-dialog {
+    width: 64;
+    height: auto;
+    padding: 2 3;
+    border: thick #A78BFA;
+    background: #16151D;
+}
+
+#folder-title {
+    text-style: bold;
+    color: #A78BFA;
+    margin-bottom: 1;
+    height: 1;
+}
+
+#folder-project-label {
+    color: #EDEDF0;
+    margin-bottom: 1;
+    height: 1;
+}
+
+#folder-preview {
+    color: #5C5A6E;
+    margin-bottom: 1;
+    height: 1;
+}
+
+#folder-status {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#folder-buttons {
+    height: 3;
+    align: left middle;
+}
+
+#folder-buttons Button {
+    margin-right: 2;
+}

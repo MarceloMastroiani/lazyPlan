@@ -15,6 +15,7 @@ class DetailScreen(BaseScreen):
         Binding("escape", "go_back",      "Volver"),
         Binding("e",      "edit_project", "Editar"),
         Binding("d",      "delete",       "Eliminar"),
+        Binding("f",      "create_folder", "Carpeta"),
         Binding("ctrl+g", "open_github",  "GitHub"),
     ]
 
@@ -121,3 +122,6 @@ class DetailScreen(BaseScreen):
 
     def action_open_github(self) -> None:
         self.lazyplan.push_screen("github", self._project)
+
+    def action_create_folder(self) -> None:
+        self.lazyplan.push_screen("folders", self._project)

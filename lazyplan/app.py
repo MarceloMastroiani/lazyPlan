@@ -9,6 +9,9 @@ from lazyplan.screens.detail import DetailScreen
 from lazyplan.screens.editor import EditorScreen
 from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
 from lazyplan.screens.github_screen import GithubScreen
+from lazyplan.screens.folder_screen import FolderScreen
+
+#TODO: Tarea pendiente en ./folders.py
 
 arctic_theme = Theme(
     name="onyx-violet",
@@ -39,14 +42,6 @@ class LazyPlanApp(App):
     TITLE    = "LazyPlan"
     DARK = True
 
-    # SCREENS = {
-    #     "main":           MainScreen,
-    #     "detail":         DetailScreen,
-    #     "editor":         EditorScreen,
-    #     "confirm_delete": ConfirmDeleteScreen,
-    #     "github":         GithubScreen,
-    # }
-
     def __init__(self):
         super().__init__()
         self._projects = load_projects()
@@ -70,6 +65,8 @@ class LazyPlanApp(App):
                 screen = ConfirmDeleteScreen(args[0])
             elif name == "github" and args:
                 screen = GithubScreen(args[0])
+            elif name == "folders" and args:
+                screen = FolderScreen(args[0])
             else:
                 screen = self.SCREENS[name]()
         return super().push_screen(screen, **kwargs)
