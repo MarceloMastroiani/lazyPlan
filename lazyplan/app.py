@@ -11,7 +11,6 @@ from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
 from lazyplan.screens.github_screen import GithubScreen
 from lazyplan.screens.folder_screen import FolderScreen
 
-#TODO: Tarea pendiente en ./folders.py
 
 arctic_theme = Theme(
     name="onyx-violet",
