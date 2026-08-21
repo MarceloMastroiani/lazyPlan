@@ -1,4 +1,4 @@
-#!/home/marcelo/Coding/MyProjects/Personal/TUI/lazyplan/.venv/bin/python3
+#!/home/marcelo/Coding/MyProjects/Personal/TUI/lazyplan/.venv/bin/python
 # -*- coding: utf-8 -*-
 import re
 import sys

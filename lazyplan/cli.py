@@ -1,4 +1,6 @@
 import typer
+from importlib.metadata import version
+
 from lazyplan.storage import load_projects, save_projects, upsert_project
 from lazyplan.models import Project, Status
 
@@ -8,9 +10,24 @@ app = typer.Typer(
     no_args_is_help=False,
 )
 
+def version_callback(value: bool):
+    if value:
+        typer.echo(f"lazyplan {version('lazyplan')}")
+        raise typer.Exit()
+
 
 @app.callback(invoke_without_command=True)
-def default(ctx: typer.Context):
+def default(
+    ctx: typer.Context,
+    v: bool = typer.Option(
+        False,
+        "--version",
+        "-v",
+        callback=version_callback,
+        is_eager=True,
+        help="Muestra la versión de LazyPlan.",
+    ),
+):
     """Abre la TUI si no se pasa ningún subcomando."""
     if ctx.invoked_subcommand is None:
         from lazyplan.app import LazyPlanApp
