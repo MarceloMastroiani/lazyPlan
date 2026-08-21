@@ -3,6 +3,8 @@ Screen modal para crear un repositorio GitHub desde la TUI.
 Se abre desde la vista de detalle con ctrl+g.
 """
 
+from pathlib import Path
+
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, Horizontal
@@ -123,10 +125,11 @@ class GithubScreen(LazyPlanModalScreen):
                 self._project.touch()
                 self.app.save_project(self._project)
                 # Cerrar después de 2 segundos
-                self.set_timer(2, self.app.pop_screen)
+                self.set_timer(2, self.action_cancel())
             else:
                 status.update(f"[red]❌ Error: {result.error}[/red]")
                 btn = self.query_one("#btn-create", Button)
                 btn.disabled = False
-        except Exception:
-            pass
+        except Exception as e:
+            self.app.log.error(f"GithubScreen error: {e}")
+            raise
