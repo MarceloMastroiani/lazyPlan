@@ -1,6 +1,12 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MarceloMastroiani/lazyPlan/main/lazyplan/assets/lazyplan-logo-horizontal.svg" alt="LazyPlan" width="420">
+</p>
+
 # 💤 LazyPlan
 
 [![PyPI](https://img.shields.io/pypi/v/lazyplan)](https://pypi.org/project/lazyplan/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/lazyplan/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/MarceloMastroiani/lazyPlan/blob/main/LICENSE)
 
 TUI para capturar y gestionar ideas de proyectos, directo desde la terminal.
 
@@ -38,8 +44,8 @@ pip install lazyplan
 ### Desde el código fuente
 
 ```bash
-git clone https://github.com/MarceloMastroiani/lazyplan
-cd lazyplan
+git clone https://github.com/MarceloMastroiani/lazyPlan
+cd lazyPlan
 
 python -m venv .venv
 source .venv/bin/activate    # Windows: .venv\Scripts\activate
@@ -129,7 +135,7 @@ lazyplan migrate
 ## 🏗 Arquitectura
 
 > Para una explicación paso a paso, con analogías y diagramas, mirá
-> [`readme_arquitectura.md`](readme_arquitectura.md).
+> [`readme_arquitectura.md`](https://github.com/MarceloMastroiani/lazyPlan/blob/main/readme_arquitectura.md).
 
 ```
 lazyplan/
@@ -232,4 +238,4 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 
 ## 📄 Licencia
 
-Este proyecto es de uso personal. Sentite libre de forkearlo y adaptarlo a tu propio flujo.
+Distribuido bajo la licencia [MIT](https://github.com/MarceloMastroiani/lazyPlan/blob/main/LICENSE). Podés usarlo, modificarlo y compartirlo libremente, manteniendo el aviso de copyright.
