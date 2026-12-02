@@ -3,8 +3,6 @@ Screen modal para crear un repositorio GitHub desde la TUI.
 Se abre desde la vista de detalle con ctrl+g.
 """
 
-from pathlib import Path
-
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, Horizontal
@@ -71,7 +69,7 @@ class GithubScreen(LazyPlanModalScreen):
         )
 
     def _slug(self) -> str:
-        return github._to_slug(self._project.title)
+        return github.to_slug(self._project.title)
 
     # ── Events ───────────────────────────────────────────────────────────────
 
@@ -115,17 +113,25 @@ class GithubScreen(LazyPlanModalScreen):
         except Exception:
             pass
 
+    def _close_if_current(self) -> None:
+        """Cierra el modal solo si sigue siendo la screen activa."""
+        if self.is_current:
+            self.action_cancel()
+
     def _on_result(self, result: "github.GitHubResult") -> None:
         try:
             status = self.query_one("#gh-status", Static)
             if result.success:
-                status.update(f"[green]✅ Repo creado: {result.url}[/green]")
+                message = f"[green]✅ Repo creado: {result.url}[/green]"
+                if result.error:
+                    message += f"\n[yellow]⚠ {result.error}[/yellow]"
+                status.update(message)
                 # Guardar URL en el proyecto
                 self._project.github_url = result.url
                 self._project.touch()
                 self.app.save_project(self._project)
                 # Cerrar después de 2 segundos
-                self.set_timer(2, self.action_cancel())
+                self.set_timer(2, self._close_if_current)
             else:
                 status.update(f"[red]❌ Error: {result.error}[/red]")
                 btn = self.query_one("#btn-create", Button)

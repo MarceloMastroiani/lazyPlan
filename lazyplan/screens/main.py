@@ -1,12 +1,14 @@
-from textual.app import ComposeResult
-from textual.widgets import DataTable, Input, Footer, Label, Static
-from textual.binding import Binding
-from textual.containers import Vertical, Horizontal
 from textual import on
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.widgets import DataTable, Footer, Input, Label, Static
 
+from lazyplan.models import Project, Status
 from lazyplan.screens.base import BaseScreen
-
-from lazyplan.models import Project
+from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
+from lazyplan.screens.detail import DetailScreen
+from lazyplan.screens.editor import EditorScreen
 
 
 class MainScreen(BaseScreen):
@@ -24,11 +26,12 @@ class MainScreen(BaseScreen):
         Binding("q",       "quit_app",       "Salir"),
     ]
 
-    def __init__(self, projects: list[Project]):
+    def __init__(self):
         super().__init__()
-        self._all_projects  = projects
-        self._filtered      = projects[:]
+        self._all_projects: list[Project] = []
+        self._filtered: list[Project] = []
         self._active_filter = "all"
+        self._table_ready = False
 
     # ── Layout ───────────────────────────────────────────────────────────────
 
@@ -56,7 +59,20 @@ class MainScreen(BaseScreen):
 
     def on_mount(self) -> None:
         self._setup_table()
-        self._populate_table()
+        self._table_ready = True
+        self._reload()
+        self.query_one(DataTable).focus()
+
+    def on_screen_resume(self) -> None:
+        """Recarga desde la base al volver de otra screen."""
+        if self._table_ready:
+            self._reload()
+
+    # ── Datos y tabla ────────────────────────────────────────────────────────
+
+    def _reload(self) -> None:
+        self._all_projects = self.lazyplan.load_projects()
+        self._apply_filters(self.query_one("#search", Input).value)
 
     def _setup_table(self) -> None:
         table = self.query_one(DataTable)
@@ -64,6 +80,13 @@ class MainScreen(BaseScreen):
 
     def _populate_table(self) -> None:
         table = self.query_one(DataTable)
+        selected_id = None
+        if table.row_count:
+            try:
+                selected_id = table.get_row_at(table.cursor_row)[0]
+            except Exception:
+                selected_id = None
+
         table.clear()
         for p in self._filtered:
             created = p.created_at[:10] if p.created_at else "—"
@@ -75,12 +98,19 @@ class MainScreen(BaseScreen):
                 created,
                 key=p.id,
             )
+
+        if selected_id is not None:
+            try:
+                table.move_cursor(row=table.get_row_index(selected_id))
+            except Exception:
+                pass
+
         self.query_one("#status-bar", Static).update(self._status_bar())
 
     def _status_bar(self) -> str:
-        total     = len(self._all_projects)
-        showing   = len(self._filtered)
-        activos   = sum(1 for p in self._all_projects if p.status.value == "activa")
+        total = len(self._all_projects)
+        showing = len(self._filtered)
+        activos = sum(1 for p in self._all_projects if p.status is Status.ACTIVA)
         return (
             f" {showing}/{total} proyectos  ·  "
             f"🟢 {activos} activos  ·  "
@@ -90,15 +120,12 @@ class MainScreen(BaseScreen):
     # ── Filtro y búsqueda ────────────────────────────────────────────────────
 
     def _apply_filters(self, query: str = "") -> None:
-        # Resetear filtros y búsqueda
         q = query.lower().strip()
         result = self._all_projects
 
-        # Filtrar por estado activo si no es "all"
         if self._active_filter != "all":
             result = [p for p in result if p.status.value == self._active_filter]
 
-        # Filtrar por búsqueda si hay texto
         if q:
             result = [
                 p for p in result
@@ -110,7 +137,7 @@ class MainScreen(BaseScreen):
         self._filtered = result
         self._populate_table()
 
-    @on(Input.Changed, "#search") # El @on decorador se usa para manejar eventos de cambio en el input de búsqueda
+    @on(Input.Changed, "#search")
     def on_search_changed(self, event: Input.Changed) -> None:
         self._apply_filters(event.value)
 
@@ -120,7 +147,6 @@ class MainScreen(BaseScreen):
         if not widget_id or not widget_id.startswith("f-"):
             return
 
-        # Actualizar clases activas
         for btn in self.query(".filter-btn"):
             btn.remove_class("active")
         event.widget.add_class("active")
@@ -135,34 +161,24 @@ class MainScreen(BaseScreen):
         table = self.query_one(DataTable)
         if not table.row_count:
             return None
-        row_key = table.cursor_row
         try:
-            row_data = table.get_row_at(row_key)
+            row_data = table.get_row_at(table.cursor_row)
             project_id = row_data[0]
-            return next((p for p in self._filtered if p.id == project_id), None)
         except Exception:
             return None
-
-    def refresh_projects(self, projects: list[Project]) -> None:
-        """Llamado desde la App después de guardar cambios."""
-        self._all_projects = projects
-        self._apply_filters(self.query_one("#search", Input).value)
+        return next((p for p in self._filtered if p.id == project_id), None)
 
     # ── Actions ──────────────────────────────────────────────────────────────
 
-    # Binding para mover arriba/abajo en la tabla
     def action_move_down(self) -> None:
         self.query_one(DataTable).action_scroll_down()
 
-    # Binding para mover arriba/abajo en la tabla
     def action_move_up(self) -> None:
         self.query_one(DataTable).action_scroll_up()
 
-    # Binding para enfocar el buscador
     def action_focus_search(self) -> None:
         self.query_one("#search", Input).focus()
 
-    # Binding para limpiar el buscador
     def action_clear_search(self) -> None:
         search = self.query_one("#search", Input)
         if search.value:
@@ -170,34 +186,28 @@ class MainScreen(BaseScreen):
         else:
             self.query_one(DataTable).focus()
 
-    # Binding para crear un nuevo proyecto
     def action_new_project(self) -> None:
-        self.lazyplan.push_screen("editor")
+        self.lazyplan.push_screen(EditorScreen())
 
-    # Binding para abrir el detalle del proyecto seleccionado
     def action_open_detail(self) -> None:
         project = self._selected_project()
         if project:
-            self.lazyplan.push_screen("detail", project)
+            self.lazyplan.push_screen(DetailScreen(project))
 
-    # Binding para editar el proyecto seleccionado
     def action_edit_project(self) -> None:
         project = self._selected_project()
         if project:
-            self.lazyplan.push_screen("editor", project)
+            self.lazyplan.push_screen(EditorScreen(project))
 
-    # Binding para eliminar el proyecto seleccionado
     def action_delete_project(self) -> None:
         project = self._selected_project()
         if project:
-            self.lazyplan.push_screen("confirm_delete", project)
+            self.lazyplan.push_screen(ConfirmDeleteScreen(project))
 
-    # Binding para salir de la app
     def action_quit_app(self) -> None:
         self.app.exit()
 
-    # Evento cuando se selecciona una fila
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         project = self._selected_project()
         if project:
-            self.lazyplan.push_screen("detail", project)
+            self.lazyplan.push_screen(DetailScreen(project))

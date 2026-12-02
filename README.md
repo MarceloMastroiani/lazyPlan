@@ -15,7 +15,7 @@ Cuando se te ocurre una idea, no necesitás abrir un editor de texto ni un doc e
 - **Scaffolding de carpetas** — crea la estructura del proyecto (`src/`, `docs/`, `README.md`) con un atajo
 - **Integración con GitHub CLI** — crea el repositorio (público o privado) y hace el push inicial desde la TUI
 - **Tema propio** (Onyx + Violet) sobre Textual
-- **Persistencia local** en JSON, sin backend ni cuenta
+- **Persistencia local** en SQLite, sin backend ni cuenta
 
 ## 📦 Instalación
 
@@ -44,7 +44,13 @@ cd lazyplan
 python -m venv .venv
 source .venv/bin/activate    # Windows: .venv\Scripts\activate
 
-pip install -e .
+pip install -e ".[dev]"
+```
+
+El extra `dev` instala `pytest` para correr los tests:
+
+```bash
+pytest
 ```
 
 Si vas a crear repositorios desde LazyPlan, autenticá `gh` una sola vez:
@@ -64,6 +70,12 @@ lazyplan new -t "Mi idea" -s "Python, Textual" -d "Descripción breve" --status 
 
 # Listar proyectos en la terminal
 lazyplan ls
+
+# Ver la carpeta de datos activa
+lazyplan where
+
+# Migrar los datos del viejo projects.json a SQLite
+lazyplan migrate
 ```
 
 ## ⌨️ Atajos de teclado
@@ -116,15 +128,22 @@ lazyplan ls
 
 ## 🏗 Arquitectura
 
+> Para una explicación paso a paso, con analogías y diagramas, mirá
+> [`readme_arquitectura.md`](readme_arquitectura.md).
+
 ```
 lazyplan/
 ├── pyproject.toml
 ├── README.md
 └── lazyplan/
     ├── app.py                    # App principal — tema, screens, operaciones de datos
-    ├── cli.py                    # Comandos: lazyplan / lazyplan new / lazyplan ls
+    ├── cli.py                    # Comandos: lazyplan / new / ls / where / migrate
+    ├── config.py                 # Rutas de datos (default y override)
+    ├── db.py                     # Conexión y esquema SQLite
+    ├── sqlite_store.py           # CRUD de proyectos sobre SQLite
+    ├── storage.py                # Fachada pública de persistencia
+    ├── json_legacy.py            # Lectura de projects.json para migrar
     ├── models.py                 # Dataclass Project + enum Status
-    ├── storage.py                # Persistencia en JSON
     ├── folders.py                # Scaffolding y borrado de carpetas de proyecto
     ├── github.py                 # Integración con GitHub CLI (gh)
     ├── lazyplan.tcss              # Estilos (tema Onyx + Violet)
@@ -140,13 +159,42 @@ lazyplan/
 
 ### Cómo se guardan los datos
 
-Los proyectos se persisten en:
+Los proyectos se persisten en una base SQLite local:
 
 ```
-~/.local/share/lazyplan/projects.json
+~/.local/share/lazyplan/lazyplan.db
 ```
 
-Cada proyecto tiene: `id`, `title`, `description`, `stack`, `status`, `links`, `github_url`, `folder_path`, `created_at` y `updated_at`.
+Cada proyecto tiene: `id`, `title`, `description`, `stack`, `status`, `links`, `github_url`, `folder_path`, `created_at` y `updated_at`. `stack` y `links` se guardan como JSON dentro de la tabla y `status` como texto.
+
+La base se crea automáticamente la primera vez que se usa. Si venís de una versión anterior con `projects.json`, migrá una sola vez:
+
+```bash
+lazyplan migrate --dry-run   # ver cuántos proyectos se importarían
+lazyplan migrate             # importar y respaldar el JSON
+lazyplan migrate --from-json ~/projects.json.bak-20261201-120000
+lazyplan migrate --replace --yes   # reemplazar la base (respalda la DB)
+```
+
+La migración no borra tus datos: renombra `projects.json` a `projects.json.bak-<fecha>` y, con `--replace`, antes respalda `lazyplan.db` como `lazyplan.db.bak-<fecha>`. Para volver atrás, restaurá el backup y usá la versión anterior.
+
+### Separar datos de producción y desarrollo
+
+Por defecto LazyPlan usa la carpeta del usuario actual, así que cada usuario tiene sus propios datos. Si querés probar cambios sin tocar tus datos reales, apuntá la app a otra carpeta con la variable `LAZYPLAN_DATA_DIR` o con la opción `--data-dir`:
+
+```bash
+# Producción: datos reales
+lazyplan
+
+# Desarrollo: datos aparte
+LAZYPLAN_DATA_DIR=/tmp/lazyplan-dev lazyplan
+lazyplan --data-dir /tmp/lazyplan-dev
+
+# Ver qué carpeta está usando la app
+lazyplan where
+```
+
+La opción `--data-dir` va antes del subcomando (por ejemplo, `lazyplan --data-dir /tmp/lp ls`). Tanto `lazyplan.db` como el `projects.json` legacy viven en esa carpeta, así que una ruta distinta aísla por completo desarrollo de producción.
 
 ### Carpetas de proyecto
 
@@ -168,8 +216,8 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 
 - **Python 3.11+**
 - **[Textual](https://textual.textualize.io/)** — framework de la TUI
-- **[Typer](https://typer.tiangolo.com/)** — CLI (`lazyplan new`, `lazyplan ls`)
-- **JSON** — persistencia local, sin base de datos externa
+- **[Typer](https://typer.tiangolo.com/)** — CLI (`lazyplan new`, `lazyplan ls`, `lazyplan migrate`)
+- **SQLite** — persistencia local, sin base de datos externa
 - **GitHub CLI (`gh`)** — creación de repositorios (opcional)
 
 ## 🗺 Roadmap
@@ -178,7 +226,9 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 - [ ] Templates de proyecto (NestJS API, React App, etc.)
 - [ ] Abrir el proyecto en el editor (`code .` / `zed .`) desde el detalle
 - [ ] Exportar proyectos a Markdown
-- [ ] Migración opcional a SQLite
+- [x] Migración a SQLite
+- [ ] Backups automáticos de la base
+- [ ] Borrado recuperable (papelera)
 
 ## 📄 Licencia
 

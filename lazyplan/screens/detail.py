@@ -1,11 +1,14 @@
 from textual.app import ComposeResult
-from textual.widgets import Footer, Static, Label
 from textual.binding import Binding
-from textual.containers import Vertical, Horizontal, ScrollableContainer
-
-from lazyplan.screens.base import BaseScreen
+from textual.containers import Horizontal, ScrollableContainer, Vertical
+from textual.widgets import Footer, Static
 
 from lazyplan.models import Project
+from lazyplan.screens.base import BaseScreen
+from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
+from lazyplan.screens.editor import EditorScreen
+from lazyplan.screens.folder_screen import FolderScreen
+from lazyplan.screens.github_screen import GithubScreen
 
 
 class DetailScreen(BaseScreen):
@@ -22,6 +25,7 @@ class DetailScreen(BaseScreen):
     def __init__(self, project: Project):
         super().__init__()
         self._project = project
+        self._deleted = False
 
     def compose(self) -> ComposeResult:
         p = self._project
@@ -99,14 +103,13 @@ class DetailScreen(BaseScreen):
         )
         yield Footer()
 
+    def on_screen_resume(self) -> None:
+        """Cierra el detalle si el proyecto se eliminó desde el modal."""
+        if self._deleted:
+            self.app.pop_screen()
 
-    def _field(self, label: str, value: str, small: bool = False) -> Vertical:
-        cls = "field-small" if small else "field"
-        return Vertical(
-            Label(label, classes="field-label"),
-            Static(value or "—", classes="field-value"),
-            classes=cls,
-        )
+    def _on_delete_result(self, deleted: bool | None) -> None:
+        self._deleted = bool(deleted)
 
     # ── Actions ──────────────────────────────────────────────────────────────
 
@@ -115,13 +118,16 @@ class DetailScreen(BaseScreen):
 
     def action_edit_project(self) -> None:
         self.app.pop_screen()
-        self.lazyplan.push_screen("editor", self._project)
+        self.lazyplan.push_screen(EditorScreen(self._project))
 
     def action_delete(self) -> None:
-        self.lazyplan.push_screen("confirm_delete", self._project)
+        self.lazyplan.push_screen(
+            ConfirmDeleteScreen(self._project),
+            callback=self._on_delete_result,
+        )
 
     def action_open_github(self) -> None:
-        self.lazyplan.push_screen("github", self._project)
+        self.lazyplan.push_screen(GithubScreen(self._project))
 
     def action_create_folder(self) -> None:
-        self.lazyplan.push_screen("folders", self._project)
+        self.lazyplan.push_screen(FolderScreen(self._project))

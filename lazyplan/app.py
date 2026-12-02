@@ -1,15 +1,9 @@
-
-from textual.theme import Theme
 from textual.app import App
+from textual.theme import Theme
 
+from lazyplan import storage
 from lazyplan.models import Project
-from lazyplan.storage import load_projects, save_projects, upsert_project, delete_project
 from lazyplan.screens.main import MainScreen
-from lazyplan.screens.detail import DetailScreen
-from lazyplan.screens.editor import EditorScreen
-from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
-from lazyplan.screens.github_screen import GithubScreen
-from lazyplan.screens.folder_screen import FolderScreen
 
 
 arctic_theme = Theme(
@@ -30,7 +24,7 @@ arctic_theme = Theme(
         "block-cursor-text-style": "none",
         "footer-key-foreground": "#A78BFA",
         "input-selection-background": "#A78BFA 35%",
-    }
+    },
 )
 
 
@@ -38,56 +32,36 @@ class LazyPlanApp(App):
     """TUI para capturar y gestionar ideas de proyectos."""
 
     CSS_PATH = "lazyplan.tcss"
-    TITLE    = "LazyPlan"
+    TITLE = "LazyPlan"
     DARK = True
 
     def __init__(self):
         super().__init__()
-        self._projects = load_projects()
+        self._needs_migration = storage.needs_migration()
 
     def on_mount(self) -> None:
         self.register_theme(arctic_theme)
         self.theme = "onyx-violet"
-        self.push_screen(MainScreen(self._projects))
+        self.push_screen(MainScreen())
 
-    # ── Screen helpers ────────────────────────────────────────────────────────
+        if self._needs_migration:
+            self.notify(
+                "Hay datos en projects.json sin migrar a SQLite. "
+                "Cerrá la TUI y corré: lazyplan migrate",
+                severity="warning",
+                timeout=10,
+            )
 
-    def push_screen(self, screen, *args, **kwargs):
-        """Override para pasar argumentos a las screens por nombre."""
-        if isinstance(screen, str):
-            name = screen
-            if name == "detail" and args:
-                screen = DetailScreen(args[0])
-            elif name == "editor":
-                screen = EditorScreen(args[0] if args else None)
-            elif name == "confirm_delete" and args:
-                screen = ConfirmDeleteScreen(args[0])
-            elif name == "github" and args:
-                screen = GithubScreen(args[0])
-            elif name == "folders" and args:
-                screen = FolderScreen(args[0])
-            else:
-                screen = self.SCREENS[name]()
-        return super().push_screen(screen, **kwargs)
+    # ── Data operations (llamadas desde las screens) ─────────────────────────
 
-    # ── Data operations (llamadas desde cualquier screen) ────────────────────
+    def load_projects(self) -> list[Project]:
+        return storage.load_projects()
 
     def save_project(self, project: Project) -> None:
-        self._projects = upsert_project(self._projects, project)
-        save_projects(self._projects)
-        self._refresh_main()
+        storage.save_project(project)
 
     def delete_project(self, project_id: str) -> None:
-        self._projects = delete_project(self._projects, project_id)
-        save_projects(self._projects)
-        self._refresh_main()
-
-    def _refresh_main(self) -> None:
-        """Actualiza la lista en MainScreen si está en el stack."""
-        for screen in self.screen_stack:
-            if isinstance(screen, MainScreen):
-                screen.refresh_projects(self._projects)
-                break
+        storage.delete_project(project_id)
 
 
 def run():

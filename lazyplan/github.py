@@ -57,7 +57,7 @@ def create_github_repo(
     Returns:
         GitHubResult con success, url y error
     """
-    slug = _to_slug(title)
+    slug = to_slug(title)
     visibility = "--private" if private else "--public"
 
     # 1. Crear el repo en GitHub
@@ -116,7 +116,7 @@ def _git_init_and_push(folder: Path, repo_url: str, slug: str) -> GitHubResult:
     return GitHubResult(success=True, url=repo_url)
 
 
-def _to_slug(title: str) -> str:
+def to_slug(title: str) -> str:
     """Convierte un título a slug válido para GitHub."""
     import re
     slug = title.lower().strip()

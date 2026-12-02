@@ -7,8 +7,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import shutil
 
-from lazyplan.storage import save_projects
-
 
 # Carpeta base por defecto donde se crean los proyectos
 DEFAULT_PROJECTS_DIR = Path.home() / "Proyectos"
@@ -119,9 +117,9 @@ def create_project_folders(
         created.append(str(root))
 
         for sub in subfolders:
-            sub = sub.strip().strip("/")
-            if not sub:
-                continue
+            sub = sub.strip().strip("/") # Eliminar espacios y barras al principio/fin
+            if not sub: 
+                continue 
             sub_path = root / sub
             sub_path.mkdir(parents=True, exist_ok=True)
             created.append(str(sub_path))

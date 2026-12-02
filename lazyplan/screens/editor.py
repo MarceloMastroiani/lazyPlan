@@ -134,10 +134,10 @@ class EditorScreen(BaseScreen):
         status = self.query_one("#input-status",  Select).value
 
         raw_stack = self.query_one("#input-stack", Input).value
-        stack = [stack.strip() for stack in raw_stack.split(",") if stack.strip()]
+        stack = [item.strip() for item in raw_stack.split(",") if item.strip()]
 
         raw_links = self.query_one("#input-links", Input).value
-        links = [link.strip() for link in raw_links.split(",") if link.strip()]
+        links = [item.strip() for item in raw_links.split(",") if item.strip()]
 
         if self._is_editing and self._project:
             self._project.title       = title

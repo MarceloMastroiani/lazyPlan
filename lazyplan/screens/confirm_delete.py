@@ -47,7 +47,7 @@ class ConfirmDeleteScreen(LazyPlanModalScreen):
 
     def action_confirm(self) -> None:
         self.app.delete_project(self._project.id)
-        self.app.pop_screen()
+        self.dismiss(True)
 
     def action_cancel(self) -> None:
-        self.app.pop_screen()
+        self.dismiss(False)

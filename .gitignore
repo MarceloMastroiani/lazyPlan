@@ -40,6 +40,11 @@ Thumbs.db
 # Logs
 *.log
 
+# Local databases (si se usa --data-dir dentro del repo)
+*.db
+*.db-wal
+*.db-shm
+
 # Local environment variables
 .env
 .env.*

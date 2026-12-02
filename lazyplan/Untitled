@@ -1,0 +1,60 @@
+flowchart TD
+2￼    User([👤 Usuario])
+3￼
+4￼    ￼subgraph Entrada [Dos formas de entrar]
+5￼        CLI["⌨️ CLI<br/>lazyplan new / ls / where / migrate"]
+6￼        TUI["🖥️ TUI<br/>pantallas Textual"]
+7￼    end
+8￼
+9￼    ￼subgraph Aplicacion [Lógica de la aplicación]
+10￼        APP["🧠 LazyPlanApp<br/>punto de entrada de la TUI<br/>cargar / guardar / borrar"]
+11￼        MODELS["📦 models.py<br/>Project + Status"]
+12￼    end
+13￼
+14￼    ￼subgraph Persistencia [Persistencia]
+15￼        STORAGE["🧾 storage.py<br/>fachada: el mostrador"]
+16￼        STORE["🗄️ sqlite_store.py<br/>CRUD y traducción de filas"]
+17￼        DB["🔌 db.py<br/>conexión, esquema y backup"]
+18￼        SQLITE[("💾 SQLite<br/>lazyplan.db")]
+19￼        LEGACY["📜 json_legacy.py<br/>lee el JSON viejo"]
+20￼        JSON[("📄 projects.json<br/>solo para migrar")]
+21￼    end
+22￼
+23￼    ￼subgraph Configuracion [Configuración]
+24￼        CONFIG["🧭 config.py<br/>¿dónde viven los datos?"]
+25￼    end
+26￼
+27￼    ￼subgraph Efectos [Efectos externos]
+28￼        FOLDERS["📁 folders.py<br/>crear y borrar carpetas"]
+29￼        GITHUB["🐙 github.py<br/>habla con gh"]
+30￼        FS[("📂 Disco")]
+31￼        GH[("🌐 GitHub")]
+32￼    end
+33￼
+34￼    User --> CLI
+35￼    User --> TUI
+36￼
+37￼    TUI --> APP
+38￼    APP --> STORAGE
+39￼    CLI --> STORAGE
+40￼
+41￼    APP --> MODELS
+42￼    STORAGE --> STORE
+43￼    STORE --> DB
+44￼    DB --> SQLITE
+45￼
+46￼    STORAGE -. migración .-> LEGACY
+47￼    LEGACY --> JSON
+48￼
+49￼    CONFIG --> DB
+50￼    CONFIG --> STORE
+51￼
+52￼    APP --> FOLDERS
+53￼    APP --> GITHUB
+54￼    FOLDERS --> FS
+55￼    GITHUB --> GH
+56￼
+57￼    classDef user fill:#FFE8A3,stroke:#B08900,stroke-width:2px,color:#333
+58￼    classDef ui fill:#DDEBFF,stroke:#3B6FB6,stroke-width:2px,color:#123
+59￼    classDef core fill:#E8DDFF,stroke:#6B46C1,stroke-width:2px,color:#123
+67￼    class FOLDERS,GITHUB,FS,GH effect

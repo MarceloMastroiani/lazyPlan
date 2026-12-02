@@ -1,0 +1,23 @@
+"""Lectura del formato JSON anterior, usado solo para migrar a SQLite."""
+
+import json
+from pathlib import Path
+
+from lazyplan.models import Project, Status
+
+
+def load_json_projects(path: Path) -> list[Project]:
+    """Carga projects.json y lo convierte a la lista de Project."""
+    data = json.loads(path.read_text())
+    projects: list[Project] = []
+
+    for raw in data:
+        item = dict(raw)
+        item["status"] = Status(item.get("status", "cruda"))
+        item.setdefault("stack", [])
+        item.setdefault("links", [])
+        item.setdefault("github_url", "")
+        item.setdefault("folder_path", "")
+        projects.append(Project(**item))
+
+    return projects

@@ -9,7 +9,6 @@ from textual.containers import Vertical, Horizontal
 from textual.widgets import Button, Input, Label, Static
 from textual import on
 
-import shutil
 from pathlib import Path
 
 
@@ -55,7 +54,7 @@ class FolderScreen(LazyPlanModalScreen):
             Horizontal(
                 Button("Crear carpeta  ↵", variant="primary", id="btn-create"),
                 Button("Cancelar  esc",    variant="default",  id="btn-cancel"),
-                Button("Eliminar  d",      variant="default",  id="btn-delete"),
+                Button("Eliminar",         variant="default",  id="btn-delete"),
                 id="folder-buttons",
             ),
             id="folder-dialog",
