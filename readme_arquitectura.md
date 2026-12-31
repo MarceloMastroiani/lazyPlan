@@ -89,19 +89,19 @@ flowchart TD
     User([👤 Usuario])
 
     subgraph Entrada [Dos formas de entrar]
-        CLI["⌨️ CLI<br/>lazyplan new / ls / where / migrate"]
+        CLI["⌨️ CLI<br/>new / ls / search / show / edit / rm / open / stats / backup / migrate"]
         TUI["🖥️ TUI<br/>pantallas Textual"]
     end
 
     subgraph Aplicacion [Lógica de la aplicación]
         APP["🧠 LazyPlanApp<br/>punto de entrada de la TUI<br/>cargar / guardar / borrar"]
-        MODELS["📦 models.py<br/>Project + Status"]
+        MODELS["📦 models.py<br/>Project + Status + Priority"]
     end
 
     subgraph Persistencia [Persistencia]
         STORAGE["🧾 storage.py<br/>fachada: el mostrador"]
         STORE["🗄️ sqlite_store.py<br/>CRUD y traducción de filas"]
-        DB["🔌 db.py<br/>conexión, esquema y backup"]
+        DB["🔌 db.py<br/>conexión, esquema versionado y backup"]
         SQLITE[("💾 SQLite<br/>lazyplan.db")]
         LEGACY["📜 json_legacy.py<br/>lee el JSON viejo"]
         JSON[("📄 projects.json<br/>solo para migrar")]
@@ -264,13 +264,16 @@ Pero podés cambiar la carpeta con:
 
 ### 4.3 `db.py`: la caja fuerte
 
-`db.py` sabe cinco cosas:
+`db.py` sabe seis cosas:
 
 1. **Abrir** una conexión a SQLite.
 2. **Crear** la tabla `projects` si no existe.
-3. **Respaldar** la base antes de una operación peligrosa.
-4. **Rotar** backups automáticos (uno por día, los 7 más recientes).
-5. **Restaurar** un backup validando integridad y guardando antes un
+3. **Migrar** el esquema paso a paso con `PRAGMA user_version` (versión 2:
+   etiquetas, prioridad y próxima acción), respaldando antes con
+   `pre-migration-v<versión>-*.db`.
+4. **Respaldar** la base antes de una operación peligrosa.
+5. **Rotar** backups automáticos (uno por día, los 7 más recientes).
+6. **Restaurar** un backup validando integridad y guardando antes un
    `pre-restore-*.db` de la base actual.
 
 La tabla se ve así, en simple:
@@ -285,6 +288,9 @@ La tabla se ve así, en simple:
 | `links` | lista de enlaces, guardada como texto JSON |
 | `github_url` | URL de GitHub |
 | `folder_path` | carpeta local |
+| `tags` | lista de etiquetas, guardada como texto JSON |
+| `priority` | prioridad como texto (`ninguna`, `baja`, `media`, `alta`) |
+| `next_action` | próxima acción concreta |
 | `created_at` | cuándo se creó |
 | `updated_at` | cuándo se editó por última vez |
 
@@ -351,8 +357,15 @@ Se usa **solo durante la migración**. La app normal no lee el JSON viejo.
 Comandos disponibles:
 
 ```bash
-lazyplan new -t "Mi idea" -s "Python, SQLite" --status activa
-lazyplan ls
+lazyplan new "App de turnos #salud !alta @TypeScript" --next "Llamar clínica"
+pbpaste | lazyplan new --stdin
+lazyplan ls --status activa --tag salud --sort prioridad --json
+lazyplan search diseno
+lazyplan show <id> --json
+lazyplan edit <id> --priority alta --tags "web, ia" --next "Escribir README"
+lazyplan rm <id> --yes
+lazyplan open <id> [--folder | --github]
+lazyplan stats [--json]
 lazyplan where
 lazyplan migrate
 lazyplan backup
@@ -361,11 +374,15 @@ lazyplan restore --latest --yes
 lazyplan doctor
 ```
 
-`new` valida que el título no esté vacío y que el estado sea uno de los
-permitidos. `ls` lista. `where` muestra qué carpeta está usando. `migrate` pasa
-los datos del JSON viejo a SQLite. `backup`/`backups`/`restore` manejan copias
-seguras de la base y `doctor` revisa integridad, migración pendiente y las
-herramientas `gh` y `git`.
+`new` acepta captura rápida (`#etiqueta`, `!alta|!media|!baja`, `@Stack`),
+opciones clásicas y stdin. `ls`/`search` comparten filtros y búsqueda sin
+acentos. `show`/`edit`/`rm` resuelven el proyecto por ID o prefijo único.
+`open` abre la carpeta local o GitHub con `opening.py`. `stats` resume el
+estado de la base y `--json` está disponible en los comandos de lectura.
+`where` muestra qué carpeta está usando. `migrate` pasa los datos del JSON
+viejo a SQLite. `backup`/`backups`/`restore` manejan copias seguras de la base y
+`doctor` revisa integridad, esquema, migración pendiente y las herramientas
+`gh` y `git`.
 
 ### 4.8 `app.py`: el punto de entrada de la TUI
 
@@ -378,17 +395,23 @@ herramientas `gh` y `git`.
    - `get_project(id)` (para refrescar el detalle)
    - `save_project(project)`
    - `delete_project(id)`
+4. Extiende el command palette (`ctrl+p`) con `get_system_commands()`:
+   nuevo proyecto, buscar, filtros por estado, cambiar orden, backup y ayuda.
 
-Esas tres operaciones son delegados: simplemente llaman a `storage.py`. La app
-no tiene SQL ni sabe cómo se guarda un proyecto.
+Esas operaciones de datos son delegados: simplemente llaman a `storage.py`. La
+app no tiene SQL ni sabe cómo se guarda un proyecto.
 
 ### 4.9 `screens/`: las pantallas
 
 Cada pantalla tiene una responsabilidad:
 
-- `main.py`: la lista principal, con búsqueda y filtros.
-- `detail.py`: el detalle de un proyecto, en modo lectura.
-- `editor.py`: el formulario para crear o editar.
+- `main.py`: la lista principal, con búsqueda sin acentos, filtros (`1`-`5`)
+  y orden (`s`).
+- `detail.py`: el detalle de un proyecto, con próxima acción y apertura de
+  carpeta (`o`) o GitHub (`g`).
+- `editor.py`: el formulario para crear o editar, incluyendo etiquetas,
+  prioridad y próxima acción.
+- `help.py`: modal de ayuda con los atajos (`?`).
 - `confirm_delete.py`: el modal que pregunta “¿seguro?” antes de borrar un proyecto.
 - `confirm_delete_folder.py`: el modal que pregunta “¿seguro?” antes de mandar la carpeta a la papelera.
 - `folder_screen.py`: el modal para crear o mandar la carpeta local a la papelera.
@@ -398,9 +421,15 @@ Cada pantalla tiene una responsabilidad:
 Las pantallas **no hablan con SQLite**. Le piden los datos a la app, y la app se
 los pide a `storage.py`.
 
-### 4.10 `folders.py` y `github.py`: los ayudantes externos
+### 4.10 `folders.py`, `github.py` y `opening.py`: los ayudantes externos
 
-Estos dos archivos hacen cosas por fuera de la base:
+Estos archivos hacen cosas por fuera de la base:
+
+- `opening.py`: abre carpetas con `LAZYPLAN_EDITOR`/`VISUAL`/`EDITOR` o el
+  gestor de archivos del sistema, y abre URLs con el navegador. En la TUI usa
+  `app.suspend()` cuando hay un editor interactivo.
+- `filtering.py` y `quick_capture.py` no tocan la base: resuelven búsqueda,
+  filtros, orden y el parser de captura rápida.
 
 - `folders.py`: crea la carpeta del proyecto en `~/Proyectos/<slug>/` con
   subcarpetas `src/` y `docs/`, y un `README.md`. Para borrarla no usa
@@ -759,7 +788,7 @@ El nombre nuevo dice exactamente qué es: el JSON viejo.
 ### 9.10 Tests
 
 Antes había 17 tests, pero la CLI rota impedía ejecutarlos. Después de reparar
-la CLI, volvieron a pasar. Ahora hay **20**:
+la CLI, volvieron a pasar. En la base de la Fase 0 eran **20**; en la 0.3.0 son **69**:
 
 - `tests/test_cli.py`: comandos, migración y aislamiento de datos.
 - `tests/test_sqlite_store.py`: guardar, leer, borrar, ordenar e importar.
@@ -771,22 +800,25 @@ reales**.
 
 ---
 
-## 10. Qué NO cambié
+## 10. Alcance de la Fase 1 (0.3.0)
 
-Para que quede claro el alcance:
+Para que quede claro qué cambió y qué se mantuvo:
 
-- **No cambié el esquema de la base.** La tabla `projects` tiene las mismas
-  columnas.
-- **No cambié el formato de los datos.** `stack` y `links` siguen siendo JSON
-  dentro de la tabla.
-- **No cambié los comandos existentes.** `new`, `ls`, `where` y `migrate`
-  siguen funcionando.
-- **No cambié los atajos de teclado.** `n`, `e`, `d`, `f`, `ctrl+g`, etc.
-- **No cambié el tema visual ni el CSS.**
-- **No agregué dependencias.** Se sigue usando `sqlite3` de la biblioteca
-  estándar.
-- **No toqué los datos de producción.** Todas las pruebas se hicieron en
-  carpetas temporales.
+- **Esquema v2 con migración automática.** Se agregaron `tags`, `priority` y
+  `next_action`; las bases v1 se migran conservando todos los datos y con
+  backup previo.
+- **Formato compatible.** `stack`, `links` y `tags` siguen siendo JSON dentro
+  de la tabla; `status` y `priority` se guardan como texto.
+- **CLI ampliada sin romper lo anterior.** `new`, `ls`, `where` y `migrate`
+  siguen funcionando, y se suman `show`, `edit`, `rm`, `open`, `search`,
+  `stats`, `--json` y captura rápida por texto o stdin.
+- **Atajos y pantallas nuevas.** Se mantienen los atajos clásicos y se suman
+  filtros `1`-`5`, orden `s`, ayuda `?`, command palette y apertura de
+  carpeta/GitHub con `o`/`g`.
+- **Sin dependencias nuevas.** Se sigue usando `sqlite3`, `webbrowser` y
+  `subprocess` de la biblioteca estándar.
+- **Datos de producción intactos.** Todas las pruebas se hicieron en carpetas
+  temporales.
 
 ---
 
@@ -856,13 +888,16 @@ lazyplan/
 ├── lazyplan/
 │   ├── __init__.py
 │   ├── app.py                    # LazyPlanApp: tema, MainScreen, datos
-│   ├── cli.py                    # new / ls / where / migrate / backup / restore / doctor
+│   ├── cli.py                    # captura, consulta, edición, backups y diagnóstico
 │   ├── config.py                 # rutas de datos
-│   ├── db.py                     # conexión, esquema, backups y restauración
+│   ├── db.py                     # conexión, esquema versionado, backups y restauración
 │   ├── sqlite_store.py           # CRUD SQLite
 │   ├── storage.py                # fachada pública
 │   ├── json_legacy.py            # lectura del JSON viejo
-│   ├── models.py                 # Project + Status
+│   ├── models.py                 # Project + Status + Priority
+│   ├── filtering.py              # búsqueda sin acentos, filtros y orden
+│   ├── quick_capture.py          # parser de #tags !prioridad @stack
+│   ├── opening.py                # abrir carpetas y URLs
 │   ├── folders.py                # crear/borrar carpetas
 │   ├── github.py                 # gh + git
 │   ├── lazyplan.tcss             # estilos
@@ -874,7 +909,8 @@ lazyplan/
 │       ├── confirm_delete.py
 │       ├── confirm_delete_folder.py
 │       ├── folder_screen.py
-│       └── github_screen.py
+│       ├── github_screen.py
+│       └── help.py
 ├── .github/workflows/ci.yml     # tests en Python 3.11, 3.12 y 3.13
 └── tests/
     ├── test_cli.py
@@ -882,7 +918,10 @@ lazyplan/
     ├── test_screens.py
     ├── test_folders.py
     ├── test_backup.py
-    └── test_github.py
+    ├── test_github.py
+    ├── test_capture.py
+    ├── test_migrations.py
+    └── test_opening.py
 ```
 
 ---
@@ -943,19 +982,20 @@ No son urgentes, pero están anotadas:
    convertir un título en nombre de carpeta. Se podría unificar.
 3. **Papelera visible**: las carpetas se mueven a `.lazyplan-trash`, pero
    todavía no hay un comando para listarlas o restaurarlas desde LazyPlan.
-4. **Runner de migraciones**: `SCHEMA_VERSION` existe, pero `init_db()` solo
-   crea la tabla; antes de sumar columnas nuevas conviene versionar pasos.
-5. **Tests de TUI**: faltan snapshots visuales y tests de filtros/búsqueda.
+4. **Tests de TUI**: faltan snapshots visuales y tests de command palette
+   interactivo (hoy se cubren comandos y pantallas por separado).
+5. **Exportación a Markdown** y fechas en UTC: quedaron fuera de la Fase 1.
 
-Los puntos de la fase 0 que ya estaban anotados (confirmación al borrar
-carpeta, backups automáticos, commit) quedaron resueltos en la versión 0.2.1.
+La fase 0 quedó resuelta en la versión 0.2.1. La fase 1 (captura rápida, CLI
+completa, etiquetas, prioridad, próxima acción, búsqueda sin acentos, filtros,
+orden, ayuda, command palette y apertura de carpeta/GitHub) quedó en 0.3.0.
 
 ---
 
 ## 16. Resumen en 10 líneas
 
 1. La base SQLite es la única fuente de verdad.
-2. La CLI cubre captura, listado, migración, backups y diagnóstico.
+2. La CLI cubre captura rápida, listado, búsqueda, detalle, edición, borrado, apertura, estadísticas, migración, backups y diagnóstico.
 3. `migrate` importa el JSON viejo, lo respalda y nunca lo borra.
 4. La TUI recarga la lista y el detalle desde la base al volver a pantalla.
 5. Las pantallas se abren directamente, sin nombres mágicos.
@@ -963,4 +1003,4 @@ carpeta, backups automáticos, commit) quedaron resueltos en la versión 0.2.1.
 7. `storage.py` solo persiste; no maneja listas en memoria.
 8. Los datos de producción y desarrollo se separan con `--data-dir`.
 9. Hay backups automáticos diarios con rotación, `backup`, `restore` y `doctor`.
-10. GitHub corre en workers con timeouts y sin flags deprecados; hay CI y 39 tests que pasan.
+10. El esquema está versionado (v2), GitHub corre con timeouts y hay CI con 68 tests que pasan.

@@ -114,7 +114,20 @@ Screen {
 #id-badge {
     color: $foreground;
 }
-/* Bloque 2 — Descripción */
+/* Bloque 2 — Próxima acción */
+#next-block {
+    border: round $secondary;
+    background: $boost;
+    margin-bottom: 1;
+    padding: 0 2;
+    height: auto;
+}
+#detail-next {
+    color: $foreground;
+    margin-top: 1;
+    margin-bottom: 1;
+}
+/* Bloque 3 — Descripción */
 #desc-block {
     border: round $secondary;
     background: $boost;
@@ -401,4 +414,31 @@ FolderScreen {
 
 #folder-buttons Button {
     margin-right: 2;
+}
+
+
+/* ── Help modal ─────────────────────────────────────────── */
+
+HelpScreen {
+    align: center middle;
+}
+
+#help-dialog {
+    width: 76;
+    height: auto;
+    padding: 2 3;
+    border: thick $primary;
+    background: $surface;
+}
+
+#help-title {
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+    height: 1;
+}
+
+#help-body {
+    color: $foreground;
+    height: auto;
 }

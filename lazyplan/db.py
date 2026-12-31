@@ -7,7 +7,7 @@ from pathlib import Path
 
 from lazyplan import config
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 BACKUP_PREFIX = "lazyplan-"
 BACKUP_SUFFIX = ".db"
@@ -32,6 +32,15 @@ CREATE INDEX IF NOT EXISTS idx_projects_created
     ON projects (created_at DESC);
 """
 
+# Cada entrada es la migración que lleva el esquema a esa versión.
+_MIGRATIONS: dict[int, tuple[str, ...]] = {
+    2: (
+        "ALTER TABLE projects ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE projects ADD COLUMN priority TEXT NOT NULL DEFAULT 'ninguna'",
+        "ALTER TABLE projects ADD COLUMN next_action TEXT NOT NULL DEFAULT ''",
+    ),
+}
+
 
 @contextmanager
 def connect(db_path: Path | None = None):
@@ -53,13 +62,56 @@ def connect(db_path: Path | None = None):
         conn.close()
 
 
+def _apply_migrations(conn: sqlite3.Connection) -> None:
+    """Lleva la base de su versión actual a ``SCHEMA_VERSION`` paso a paso."""
+    current = conn.execute("PRAGMA user_version").fetchone()[0]
+
+    if current == 0:
+        # La tabla base (_SCHEMA) corresponde a la versión 1. Una base nueva
+        # (o una anterior a que existiera user_version) arranca allí.
+        current = 1
+        conn.execute("PRAGMA user_version = 1")
+
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"La base usa el esquema v{current}, más nuevo que esta versión "
+            f"de LazyPlan (v{SCHEMA_VERSION}). Actualizá LazyPlan."
+        )
+
+    while current < SCHEMA_VERSION:
+        current += 1
+        statements = _MIGRATIONS.get(current)
+        if statements is None:
+            raise RuntimeError(
+                f"Falta la migración del esquema hacia la versión {current}."
+            )
+        for statement in statements:
+            conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {current}")
+
+
+def _backup_before_migration(path: Path, current_version: int) -> Path | None:
+    """Respalda la base antes de aplicar una migración de esquema."""
+    destination = (
+        path.parent
+        / "backups"
+        / f"pre-migration-v{current_version}-{_backup_timestamp()}.db"
+    )
+    backup_db(destination, source=path)
+    return destination if destination.exists() else None
+
+
 def init_db(db_path: Path | None = None) -> None:
-    """Crea el esquema si no existe y aplica la versión actual."""
+    """Crea el esquema si no existe y aplica las migraciones pendientes."""
+    path = Path(db_path) if db_path is not None else config.db_file()
+    if path.exists() and path.stat().st_size > 0:
+        current = schema_version(path)
+        if current is not None and current < SCHEMA_VERSION:
+            _backup_before_migration(path, current)
+
     with connect(db_path) as conn:
         conn.executescript(_SCHEMA)
-        current = conn.execute("PRAGMA user_version").fetchone()[0]
-        if current < SCHEMA_VERSION:
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        _apply_migrations(conn)
 
 
 def backup_db(destination: Path, source: Path | None = None) -> None:

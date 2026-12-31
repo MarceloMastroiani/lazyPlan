@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from lazyplan.models import Project, Status
+from lazyplan.models import Priority, Project, Status
 
 
 def load_json_projects(path: Path) -> list[Project]:
@@ -18,6 +18,12 @@ def load_json_projects(path: Path) -> list[Project]:
         item.setdefault("links", [])
         item.setdefault("github_url", "")
         item.setdefault("folder_path", "")
+        item.setdefault("tags", [])
+        item.setdefault("next_action", "")
+        try:
+            item["priority"] = Priority(item.get("priority", "ninguna"))
+        except ValueError:
+            item["priority"] = Priority.NINGUNA
         projects.append(Project(**item))
 
     return projects

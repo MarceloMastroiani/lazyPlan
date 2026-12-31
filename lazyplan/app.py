@@ -1,10 +1,12 @@
 import sqlite3
 
-from textual.app import App
+from textual.app import App, SystemCommand
 from textual.theme import Theme
 
 from lazyplan import db, storage
 from lazyplan.models import Project
+from lazyplan.screens.editor import EditorScreen
+from lazyplan.screens.help import HelpScreen
 from lazyplan.screens.main import MainScreen
 
 
@@ -67,6 +69,94 @@ class LazyPlanApp(App):
                 severity="warning",
                 timeout=10,
             )
+
+    # ── Command palette ──────────────────────────────────────────────────────
+
+    def _main_screen(self) -> MainScreen | None:
+        for screen in reversed(self.screen_stack):
+            if isinstance(screen, MainScreen):
+                return screen
+        return None
+
+    def _return_to_main(self) -> MainScreen | None:
+        main = self._main_screen()
+        if main is None:
+            return None
+        while self.screen is not main and len(self.screen_stack) > 1:
+            self.pop_screen()
+        return main
+
+    def command_new_project(self) -> None:
+        self.push_screen(EditorScreen())
+
+    def command_focus_search(self) -> None:
+        main = self._return_to_main()
+        if main is not None:
+            main.action_focus_search()
+
+    def command_filter(self, filter_id: str) -> None:
+        main = self._return_to_main()
+        if main is not None:
+            main.set_filter_from_command(filter_id)
+
+    def command_cycle_sort(self) -> None:
+        main = self._return_to_main()
+        if main is not None:
+            main.cycle_sort_from_command()
+
+    def command_help(self) -> None:
+        self.push_screen(HelpScreen())
+
+    def command_backup(self) -> None:
+        try:
+            destination = db.create_backup()
+        except (OSError, sqlite3.Error) as exc:
+            self.notify(f"No se pudo crear el backup: {exc}", severity="error")
+            return
+        if destination is None:
+            self.notify("No hay base de datos todavía.", severity="warning")
+            return
+        self.notify(f"Backup creado: {destination.name}", timeout=5)
+
+    def get_system_commands(self, screen):
+        yield from super().get_system_commands(screen)
+        yield SystemCommand(
+            "Nuevo proyecto",
+            "Abrir el formulario de nuevo proyecto",
+            self.command_new_project,
+        )
+        yield SystemCommand(
+            "Buscar proyecto",
+            "Enfocar el buscador de la lista",
+            self.command_focus_search,
+        )
+        for label, filter_id in (
+            ("Todos", "all"),
+            ("Cruda", "cruda"),
+            ("Activa", "activa"),
+            ("Pausada", "pausada"),
+            ("Descartada", "descartada"),
+        ):
+            yield SystemCommand(
+                f"Filtrar: {label}",
+                f"Mostrar proyectos en estado {label}",
+                lambda value=filter_id: self.command_filter(value),
+            )
+        yield SystemCommand(
+            "Cambiar orden",
+            "Rotar el orden de la lista (recientes, actualizados, prioridad, título)",
+            self.command_cycle_sort,
+        )
+        yield SystemCommand(
+            "Crear backup",
+            "Crear una copia de seguridad de la base ahora",
+            self.command_backup,
+        )
+        yield SystemCommand(
+            "Ayuda",
+            "Ver los atajos de teclado",
+            self.command_help,
+        )
 
     # ── Data operations (llamadas desde las screens) ─────────────────────────
 

@@ -4,11 +4,13 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Footer, Input, Label, Static
 
+from lazyplan import filtering
 from lazyplan.models import Project, Status
 from lazyplan.screens.base import BaseScreen
 from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
 from lazyplan.screens.detail import DetailScreen
 from lazyplan.screens.editor import EditorScreen
+from lazyplan.screens.help import HelpScreen
 
 
 class MainScreen(BaseScreen):
@@ -23,6 +25,13 @@ class MainScreen(BaseScreen):
         Binding("k",       "move_up",        "Arriba", show=False),
         Binding("ctrl+f",  "focus_search",   "Buscar"),
         Binding("escape",  "clear_search",   "Limpiar", show=False),
+        Binding("1",       "filter_all",       "Todos", show=False),
+        Binding("2",       "filter_cruda",     "Cruda", show=False),
+        Binding("3",       "filter_activa",    "Activa", show=False),
+        Binding("4",       "filter_pausada",   "Pausada", show=False),
+        Binding("5",       "filter_descartada", "Descartada", show=False),
+        Binding("s",       "cycle_sort",     "Orden", show=False),
+        Binding("question_mark", "show_help", "Ayuda"),
         Binding("q",       "quit_app",       "Salir"),
     ]
 
@@ -31,6 +40,7 @@ class MainScreen(BaseScreen):
         self._all_projects: list[Project] = []
         self._filtered: list[Project] = []
         self._active_filter = "all"
+        self._sort_key = "recientes"
         self._table_ready = False
 
     # ── Layout ───────────────────────────────────────────────────────────────
@@ -39,7 +49,10 @@ class MainScreen(BaseScreen):
         yield Vertical(
             Static(" 💤 LazyPlan", id="app-title"),
             Horizontal(
-                Input(placeholder="  🔍  Buscar proyecto... (ctrl+f)", id="search"),
+                Input(
+                    placeholder="  🔍  Buscar título, tags, stack... (ctrl+f)",
+                    id="search",
+                ),
                 id="search-bar",
             ),
             Horizontal(
@@ -76,7 +89,7 @@ class MainScreen(BaseScreen):
 
     def _setup_table(self) -> None:
         table = self.query_one(DataTable)
-        table.add_columns("ID", "Título", "Stack", "Estado", "Creado")
+        table.add_columns("ID", "Título", "Prior.", "Tags", "Stack", "Estado", "Creado")
 
     def _populate_table(self) -> None:
         table = self.query_one(DataTable)
@@ -90,10 +103,15 @@ class MainScreen(BaseScreen):
         table.clear()
         for p in self._filtered:
             created = p.created_at[:10] if p.created_at else "—"
+            tags = ", ".join(p.tags)
+            tags = tags[:24] + ("…" if len(tags) > 24 else "")
+            stack = p.stack_str[:30] + ("…" if len(p.stack_str) > 30 else "")
             table.add_row(
                 p.id,
                 p.title,
-                p.stack_str[:40] + ("…" if len(p.stack_str) > 40 else ""),
+                p.priority_label,
+                tags or "—",
+                stack,
                 p.status_label,
                 created,
                 key=p.id,
@@ -111,31 +129,40 @@ class MainScreen(BaseScreen):
         total = len(self._all_projects)
         showing = len(self._filtered)
         activos = sum(1 for p in self._all_projects if p.status is Status.ACTIVA)
+        sort_label = filtering.SORT_LABELS.get(self._sort_key, self._sort_key)
         return (
             f" {showing}/{total} proyectos  ·  "
             f"🟢 {activos} activos  ·  "
-            f"[dim]n=nuevo  enter=detalle  e=editar  d=eliminar  q=salir[/dim]"
+            f"Orden: {sort_label}  ·  "
+            f"[dim]n=nuevo  enter=detalle  ?=ayuda  q=salir[/dim]"
         )
 
     # ── Filtro y búsqueda ────────────────────────────────────────────────────
 
     def _apply_filters(self, query: str = "") -> None:
-        q = query.lower().strip()
-        result = self._all_projects
-
-        if self._active_filter != "all":
-            result = [p for p in result if p.status.value == self._active_filter]
-
-        if q:
-            result = [
-                p for p in result
-                if q in p.title.lower()
-                or q in p.description.lower()
-                or q in p.stack_str.lower()
-            ]
-
-        self._filtered = result
+        status = None if self._active_filter == "all" else self._active_filter
+        result = [
+            p
+            for p in self._all_projects
+            if filtering.matches(p, query=query, status=status)
+        ]
+        self._filtered = filtering.sort_projects(result, self._sort_key)
         self._populate_table()
+
+    def _set_filter(self, filter_id: str) -> None:
+        valid = {"all", "cruda", "activa", "pausada", "descartada"}
+        if filter_id not in valid:
+            return
+        self._active_filter = filter_id
+        for btn in self.query(".filter-btn"):
+            btn.remove_class("active")
+            if btn.id == f"f-{filter_id}":
+                btn.add_class("active")
+        search_text = self.query_one("#search", Input).value
+        self._apply_filters(search_text)
+
+    def set_filter_from_command(self, filter_id: str) -> None:
+        self._set_filter(filter_id)
 
     @on(Input.Changed, "#search")
     def on_search_changed(self, event: Input.Changed) -> None:
@@ -146,14 +173,7 @@ class MainScreen(BaseScreen):
         widget_id = event.widget.id
         if not widget_id or not widget_id.startswith("f-"):
             return
-
-        for btn in self.query(".filter-btn"):
-            btn.remove_class("active")
-        event.widget.add_class("active")
-
-        self._active_filter = widget_id.replace("f-", "")
-        search_text = self.query_one("#search", Input).value
-        self._apply_filters(search_text)
+        self._set_filter(widget_id.replace("f-", ""))
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -203,6 +223,37 @@ class MainScreen(BaseScreen):
         project = self._selected_project()
         if project:
             self.lazyplan.push_screen(ConfirmDeleteScreen(project))
+
+    def action_filter_all(self) -> None:
+        self._set_filter("all")
+
+    def action_filter_cruda(self) -> None:
+        self._set_filter("cruda")
+
+    def action_filter_activa(self) -> None:
+        self._set_filter("activa")
+
+    def action_filter_pausada(self) -> None:
+        self._set_filter("pausada")
+
+    def action_filter_descartada(self) -> None:
+        self._set_filter("descartada")
+
+    def action_cycle_sort(self) -> None:
+        keys = filtering.SORT_KEYS
+        index = keys.index(self._sort_key) if self._sort_key in keys else 0
+        self._sort_key = keys[(index + 1) % len(keys)]
+        self._apply_filters(self.query_one("#search", Input).value)
+        self.lazyplan.notify(
+            f"Orden: {filtering.SORT_LABELS[self._sort_key]}",
+            timeout=2,
+        )
+
+    def cycle_sort_from_command(self) -> None:
+        self.action_cycle_sort()
+
+    def action_show_help(self) -> None:
+        self.lazyplan.push_screen(HelpScreen())
 
     def action_quit_app(self) -> None:
         self.app.exit()

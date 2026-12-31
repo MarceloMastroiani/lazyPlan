@@ -151,5 +151,6 @@ class FolderScreen(LazyPlanModalScreen):
             self._project.touch()
             self.app.save_project(self._project)
             self.query_one("#btn-create", Button).disabled = True
+            self.app.notify(f"Carpeta creada: {result.path}", timeout=4)
         else:
             status.update(f"[red]❌ {result.error}[/red]")

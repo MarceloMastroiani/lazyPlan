@@ -14,14 +14,16 @@ Cuando se te ocurre una idea, no necesitás abrir un editor de texto ni un doc e
 
 ## ✨ Features
 
-- **Lista de proyectos** con búsqueda y filtro por estado
-- **Vista de detalle** con toda la información del proyecto
-- **Crear y editar** proyectos con formulario completo (título, descripción, stack, estado, links)
-- **Captura rápida por CLI** (`lazyplan new`) sin abrir la TUI
+- **Lista de proyectos** con búsqueda tolerante a acentos y filtros por estado, etiqueta y prioridad
+- **Vista de detalle** con toda la información del proyecto, próxima acción y atajos para abrir carpeta o GitHub
+- **Crear y editar** proyectos con formulario completo (título, descripción, stack, estado, links, etiquetas, prioridad y próxima acción)
+- **Captura rápida por CLI** (`lazyplan new`) con sintaxis `#etiqueta !prioridad @Stack`, incluso leyendo desde stdin
 - **Scaffolding de carpetas** — crea la estructura del proyecto (`src/`, `docs/`, `README.md`) con un atajo
 - **Integración con GitHub CLI** — crea el repositorio (público o privado) y hace el push inicial desde la TUI, con timeouts y recuperación si el push falla
 - **Backups automáticos** diarios con rotación, y comandos `backup`, `backups`, `restore` y `doctor`
 - **Borrado seguro de carpetas** — pide confirmación y mueve la carpeta a `.lazyplan-trash` en vez de destruirla
+- **CLI completa**: `new`, `ls`, `search`, `show`, `edit`, `rm`, `open`, `stats`, `backup`, `restore`, `doctor` y `migrate`, con salida `--json`
+- **Command palette** (`ctrl+p`) con acciones propias, ayuda (`?`) y filtros con `1`-`5`
 - **Tema propio** (Onyx + Violet) sobre Textual
 - **Persistencia local** en SQLite, sin backend ni cuenta
 
@@ -74,10 +76,22 @@ gh auth login
 lazyplan
 
 # Captura rápida sin abrir la TUI
+lazyplan new "App de turnos #salud !alta @TypeScript @FastAPI" --next "Llamar a dos clínicas"
 lazyplan new -t "Mi idea" -s "Python, Textual" -d "Descripción breve" --status cruda
+pbpaste | lazyplan new --stdin
 
-# Listar proyectos en la terminal
+# Listar, buscar y ver detalle
 lazyplan ls
+lazyplan ls --status activa --tag salud --json
+lazyplan search diseno
+lazyplan show <id> --json
+lazyplan stats
+
+# Editar, eliminar y abrir
+lazyplan edit <id> --priority alta --tags "web, ia" --next "Escribir README"
+lazyplan rm <id> --yes
+lazyplan open <id>
+lazyplan open <id> --github
 
 # Ver la carpeta de datos activa
 lazyplan where
@@ -94,6 +108,20 @@ lazyplan doctor
 lazyplan migrate
 ```
 
+> El autocompletado de Typer ya viene incluido: `lazyplan --install-completion` o `lazyplan --show-completion`.
+
+### Captura rápida
+
+En `lazyplan new` (o con `--stdin`) podés mezclar el título con tokens simples:
+
+| Token | Efecto |
+|---|---|
+| `#salud` | Agrega la etiqueta `salud` |
+| `!alta` / `!media` / `!baja` | Fija la prioridad |
+| `@TypeScript` | Agrega `TypeScript` al stack |
+
+Los tokens reconocidos se sacan del título; el resto queda como título. También podés usar las opciones clásicas `-t`, `-s`, `-d`, `--status`, `--link`, `--tag`, `--priority` y `--next`.
+
 ## ⌨️ Atajos de teclado
 
 ### Lista de proyectos
@@ -105,8 +133,12 @@ lazyplan migrate
 | `e` | Editar |
 | `d` | Eliminar |
 | `j` / `k` | Navegar abajo / arriba |
-| `ctrl+f` | Buscar |
+| `ctrl+f` | Buscar (título, descripción, tags, stack, links, próxima acción) |
 | `escape` | Limpiar búsqueda |
+| `1` / `2` / `3` / `4` / `5` | Filtrar: todos / cruda / activa / pausada / descartada |
+| `s` | Cambiar orden: recientes / actualizados / prioridad / título |
+| `?` | Ayuda |
+| `ctrl+p` | Command palette con acciones de LazyPlan |
 | `q` | Salir |
 
 ### Detalle del proyecto
@@ -116,7 +148,10 @@ lazyplan migrate
 | `e` | Editar |
 | `d` | Eliminar |
 | `f` | Crear carpeta del proyecto |
+| `o` | Abrir la carpeta local (`$EDITOR`/`$LAZYPLAN_EDITOR` o gestor de archivos) |
 | `ctrl+g` | Crear repositorio en GitHub |
+| `g` | Abrir el repositorio en el navegador |
+| `?` | Ayuda |
 | `escape` | Volver a la lista |
 
 ### Editor (crear / editar)
@@ -142,6 +177,15 @@ lazyplan migrate
 | ⚪ Pausada | En espera |
 | 🔴 Descartada | Abandonada |
 
+### Prioridades
+
+| Prioridad | Significado |
+|---|---|
+| 🔴 Alta | Hacerla pronto |
+| 🟡 Media | Cuando haya tiempo |
+| ⚪ Baja | Algún día |
+| — | Sin prioridad |
+
 ## 🏗 Arquitectura
 
 > Para una explicación paso a paso, con analogías y diagramas, mirá
@@ -153,13 +197,16 @@ lazyplan/
 ├── README.md
 └── lazyplan/
     ├── app.py                    # App principal — tema, screens, operaciones de datos
-    ├── cli.py                    # Comandos: TUI, new, ls, where, migrate, backup, restore, doctor
+    ├── cli.py                    # Comandos de captura, consulta, edición, backups y diagnóstico
     ├── config.py                 # Rutas de datos (default y override)
-    ├── db.py                     # Conexión, esquema, backups y restauración SQLite
+    ├── db.py                     # Conexión, esquema versionado, backups y restauración SQLite
     ├── sqlite_store.py           # CRUD de proyectos sobre SQLite
     ├── storage.py                # Fachada pública de persistencia
     ├── json_legacy.py            # Lectura de projects.json para migrar
-    ├── models.py                 # Dataclass Project + enum Status
+    ├── models.py                 # Project + Status + Priority
+    ├── filtering.py              # Búsqueda sin acentos, filtros y orden compartidos
+    ├── quick_capture.py          # Parser de #tags !prioridad @stack
+    ├── opening.py                # Abrir carpetas y URLs desde CLI/TUI
     ├── folders.py                # Scaffolding y borrado de carpetas de proyecto
     ├── github.py                 # Integración con GitHub CLI (gh)
     ├── lazyplan.tcss              # Estilos (tema Onyx + Violet)
@@ -171,7 +218,8 @@ lazyplan/
         ├── confirm_delete.py      # Modal de confirmación de proyecto
         ├── confirm_delete_folder.py # Modal de confirmación de carpeta
         ├── folder_screen.py       # Modal para crear la carpeta del proyecto
-        └── github_screen.py       # Modal para crear el repo en GitHub
+        ├── github_screen.py       # Modal para crear el repo en GitHub
+        └── help.py                # Modal de atajos de teclado
 ```
 
 ### Cómo se guardan los datos
@@ -182,7 +230,9 @@ Los proyectos se persisten en una base SQLite local:
 ~/.local/share/lazyplan/lazyplan.db
 ```
 
-Cada proyecto tiene: `id`, `title`, `description`, `stack`, `status`, `links`, `github_url`, `folder_path`, `created_at` y `updated_at`. `stack` y `links` se guardan como JSON dentro de la tabla y `status` como texto.
+Cada proyecto tiene: `id`, `title`, `description`, `stack`, `status`, `links`, `github_url`, `folder_path`, `tags`, `priority`, `next_action`, `created_at` y `updated_at`. `stack`, `links` y `tags` se guardan como JSON dentro de la tabla; `status` y `priority` como texto.
+
+El esquema está versionado con `PRAGMA user_version` y se actualiza con migraciones paso a paso. Antes de aplicar una migración, LazyPlan guarda un backup `pre-migration-v<versión>-*.db` en `backups/`.
 
 La base se crea automáticamente la primera vez que se usa. Si venís de una versión anterior con `projects.json`, migrá una sola vez:
 
@@ -250,7 +300,7 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 
 - **Python 3.11+**
 - **[Textual](https://textual.textualize.io/)** — framework de la TUI
-- **[Typer](https://typer.tiangolo.com/)** — CLI (`lazyplan new`, `lazyplan ls`, `lazyplan migrate`)
+- **[Typer](https://typer.tiangolo.com/)** — CLI (`new`, `ls`, `search`, `show`, `edit`, `rm`, `open`, `stats`, `backup`, `restore`, `doctor`, `migrate`)
 - **SQLite** — persistencia local, sin base de datos externa
 - **GitHub CLI (`gh`)** — creación de repositorios (opcional)
 
@@ -258,9 +308,13 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 
 - [ ] Stack picker visual con categorías (Backend, Frontend, DevOps, DB)
 - [ ] Templates de proyecto (NestJS API, React App, etc.)
-- [ ] Abrir el proyecto en el editor (`code .` / `zed .`) desde el detalle
 - [ ] Exportar proyectos a Markdown
-- [x] Migración a SQLite
+- [ ] Papelera visible y restauración desde la TUI
+- [x] Abrir el proyecto en el editor (`$EDITOR` / `$LAZYPLAN_EDITOR`) desde el detalle
+- [x] Etiquetas, prioridad y próxima acción
+- [x] CLI completa con `show`, `edit`, `rm`, `open`, `search`, `stats` y `--json`
+- [x] Command palette, ayuda `?`, filtros `1`-`5` y orden con `s`
+- [x] Migración a SQLite con esquema versionado
 - [x] Backups automáticos de la base
 - [x] Borrado recuperable (papelera)
 

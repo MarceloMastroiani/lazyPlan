@@ -7,7 +7,7 @@ from textual import on
 from lazyplan.screens.base import BaseScreen
 
 
-from lazyplan.models import Project, Status
+from lazyplan.models import PRIORITY_LABELS, Priority, Project, Status
 
 STACK_SUGGESTIONS = [
     # Backend
@@ -82,6 +82,33 @@ class EditorScreen(BaseScreen):
                     id="input-status",
                 ),
 
+                Label("Prioridad", classes="form-label"),
+                Select(
+                    options=[
+                        (
+                            "Sin prioridad" if priority is Priority.NINGUNA else PRIORITY_LABELS[priority],
+                            priority,
+                        )
+                        for priority in Priority
+                    ],
+                    value=p.priority if p else Priority.NINGUNA,
+                    id="input-priority",
+                ),
+
+                Label("Etiquetas (separadas por comas)", classes="form-label"),
+                Input(
+                    value=", ".join(p.tags) if (p and p.tags) else "",
+                    placeholder="salud, ia, web...",
+                    id="input-tags",
+                ),
+
+                Label("Próxima acción", classes="form-label"),
+                Input(
+                    value=p.next_action if p else "",
+                    placeholder="Siguiente paso concreto",
+                    id="input-next",
+                ),
+
                 Label("Links (separados por comas)", classes="form-label"),
                 Input(
                     value=", ".join(p.links) if (p and p.links) else "",
@@ -130,11 +157,20 @@ class EditorScreen(BaseScreen):
             self.query_one("#input-title", Input).focus()
             return
 
-        desc   = self.query_one("#input-desc",   TextArea).text.strip()
-        status = self.query_one("#input-status",  Select).value
+        desc     = self.query_one("#input-desc",     TextArea).text.strip()
+        status   = Status(self.query_one("#input-status", Select).value)
+        priority = Priority(self.query_one("#input-priority", Select).value)
+        next_action = self.query_one("#input-next", Input).value.strip()
 
         raw_stack = self.query_one("#input-stack", Input).value
         stack = [item.strip() for item in raw_stack.split(",") if item.strip()]
+
+        raw_tags = self.query_one("#input-tags", Input).value
+        tags: list[str] = []
+        for item in raw_tags.split(","):
+            tag = item.strip().lstrip("#").lower()
+            if tag and tag not in tags:
+                tags.append(tag)
 
         raw_links = self.query_one("#input-links", Input).value
         links = [item.strip() for item in raw_links.split(",") if item.strip()]
@@ -143,8 +179,11 @@ class EditorScreen(BaseScreen):
             self._project.title       = title
             self._project.description = desc
             self._project.stack       = stack
-            self._project.status      = Status(status)
+            self._project.status      = status
             self._project.links       = links
+            self._project.tags        = tags
+            self._project.priority    = priority
+            self._project.next_action = next_action
             self._project.touch()
             project = self._project
         else:
@@ -152,9 +191,13 @@ class EditorScreen(BaseScreen):
                 title=title,
                 description=desc,
                 stack=stack,
-                status=Status(status),
+                status=status,
                 links=links,
+                tags=tags,
+                priority=priority,
+                next_action=next_action,
             )
 
         self.lazyplan.save_project(project)
+        self.lazyplan.notify(f"Proyecto guardado: {project.title}", timeout=3)
         self.lazyplan.pop_screen()

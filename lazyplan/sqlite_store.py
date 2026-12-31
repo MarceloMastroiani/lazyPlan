@@ -5,16 +5,17 @@ import sqlite3
 from pathlib import Path
 
 from lazyplan import config, db
-from lazyplan.models import Project, Status
+from lazyplan.models import Priority, Project, Status
 
 _COLUMNS = (
     "id, title, description, stack, status, links, "
-    "github_url, folder_path, created_at, updated_at"
+    "github_url, folder_path, tags, priority, next_action, "
+    "created_at, updated_at"
 )
 
 _INSERT = f"""
 INSERT INTO projects ({_COLUMNS})
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     title       = excluded.title,
     description = excluded.description,
@@ -23,6 +24,9 @@ ON CONFLICT(id) DO UPDATE SET
     links       = excluded.links,
     github_url  = excluded.github_url,
     folder_path = excluded.folder_path,
+    tags        = excluded.tags,
+    priority    = excluded.priority,
+    next_action = excluded.next_action,
     updated_at  = excluded.updated_at
 """
 
@@ -37,6 +41,9 @@ def _to_params(project: Project) -> tuple:
         json.dumps(project.links),
         project.github_url,
         project.folder_path,
+        json.dumps(project.tags),
+        project.priority.value,
+        project.next_action,
         project.created_at,
         project.updated_at,
     )
@@ -48,6 +55,11 @@ def _from_row(row: sqlite3.Row) -> Project:
     except ValueError:
         status = Status.CRUDA
 
+    try:
+        priority = Priority(row["priority"])
+    except ValueError:
+        priority = Priority.NINGUNA
+
     return Project(
         id=row["id"],
         title=row["title"],
@@ -57,6 +69,9 @@ def _from_row(row: sqlite3.Row) -> Project:
         links=json.loads(row["links"] or "[]"),
         github_url=row["github_url"],
         folder_path=row["folder_path"],
+        tags=json.loads(row["tags"] or "[]"),
+        priority=priority,
+        next_action=row["next_action"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
