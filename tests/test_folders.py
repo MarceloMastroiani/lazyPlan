@@ -1,6 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from lazyplan import folders
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAZYPLAN_DATA_DIR", str(tmp_path / "data"))
+    return tmp_path / "data"
 
 
 def test_crear_y_mover_carpeta_a_papelera(tmp_path):

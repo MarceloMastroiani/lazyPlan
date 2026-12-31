@@ -3,11 +3,12 @@ import sqlite3
 from textual.app import App, SystemCommand
 from textual.theme import Theme
 
-from lazyplan import db, storage
+from lazyplan import db, storage, trash
 from lazyplan.models import Project
 from lazyplan.screens.editor import EditorScreen
 from lazyplan.screens.help import HelpScreen
 from lazyplan.screens.main import MainScreen
+from lazyplan.screens.trash import TrashScreen
 
 
 arctic_theme = Theme(
@@ -107,6 +108,10 @@ class LazyPlanApp(App):
     def command_help(self) -> None:
         self.push_screen(HelpScreen())
 
+    def command_trash(self) -> None:
+        self._return_to_main()
+        self.push_screen(TrashScreen())
+
     def command_backup(self) -> None:
         try:
             destination = db.create_backup()
@@ -148,6 +153,11 @@ class LazyPlanApp(App):
             self.command_cycle_sort,
         )
         yield SystemCommand(
+            "Papelera",
+            "Ver, restaurar o eliminar carpetas de la papelera local",
+            self.command_trash,
+        )
+        yield SystemCommand(
             "Crear backup",
             "Crear una copia de seguridad de la base ahora",
             self.command_backup,
@@ -171,6 +181,19 @@ class LazyPlanApp(App):
 
     def delete_project(self, project_id: str) -> None:
         storage.delete_project(project_id)
+
+    def restore_trash_entry(self, entry: trash.TrashEntry) -> trash.TrashResult:
+        result = trash.restore(entry)
+        if result.success and entry.project_id:
+            project = storage.get_project(entry.project_id)
+            if project is not None and not project.folder_path:
+                project.folder_path = result.path
+                project.touch()
+                storage.save_project(project)
+        return result
+
+    def purge_trash_entry(self, entry: trash.TrashEntry) -> trash.TrashResult:
+        return trash.purge(entry)
 
 
 def run():

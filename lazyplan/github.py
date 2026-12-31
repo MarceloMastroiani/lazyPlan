@@ -9,6 +9,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from lazyplan.slugs import to_slug
+
 GH_TIMEOUT = 15
 GIT_TIMEOUT = 15
 CREATE_TIMEOUT = 60
@@ -342,12 +344,3 @@ def create_github_repo(
         False,
         error=stderr.strip() or stdout.strip() or "Error al crear el repositorio",
     )
-
-
-def to_slug(title: str) -> str:
-    """Convierte un título a slug válido para GitHub."""
-    slug = title.lower().strip()
-    slug = re.sub(r"[^\w\s-]", "", slug)
-    slug = re.sub(r"[\s_]+", "-", slug)
-    slug = re.sub(r"-+", "-", slug).strip("-")
-    return slug or "mi-proyecto"

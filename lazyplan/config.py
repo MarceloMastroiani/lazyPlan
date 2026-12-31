@@ -51,6 +51,11 @@ def backups_dir() -> Path:
     return data_dir() / "backups"
 
 
+def trash_manifest_file() -> Path:
+    """Devuelve el manifiesto de la papelera local de carpetas."""
+    return data_dir() / "trash.json"
+
+
 def is_default_location() -> bool:
     """True si la ubicación activa es la de producción por defecto."""
     return data_dir() == default_data_dir()

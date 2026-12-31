@@ -11,6 +11,7 @@ from lazyplan.screens.confirm_delete import ConfirmDeleteScreen
 from lazyplan.screens.detail import DetailScreen
 from lazyplan.screens.editor import EditorScreen
 from lazyplan.screens.help import HelpScreen
+from lazyplan.screens.trash import TrashScreen
 
 
 class MainScreen(BaseScreen):
@@ -31,6 +32,7 @@ class MainScreen(BaseScreen):
         Binding("4",       "filter_pausada",   "Pausada", show=False),
         Binding("5",       "filter_descartada", "Descartada", show=False),
         Binding("s",       "cycle_sort",     "Orden", show=False),
+        Binding("t",       "open_trash",   "Papelera"),
         Binding("question_mark", "show_help", "Ayuda"),
         Binding("q",       "quit_app",       "Salir"),
     ]
@@ -251,6 +253,9 @@ class MainScreen(BaseScreen):
 
     def cycle_sort_from_command(self) -> None:
         self.action_cycle_sort()
+
+    def action_open_trash(self) -> None:
+        self.lazyplan.push_screen(TrashScreen())
 
     def action_show_help(self) -> None:
         self.lazyplan.push_screen(HelpScreen())

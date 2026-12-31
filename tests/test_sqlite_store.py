@@ -127,3 +127,37 @@ def test_migrate_command(data_dir):
     assert not (data_dir / "projects.json").exists()
     assert list(data_dir.glob("projects.json.bak-*"))
     assert [p.title for p in storage.load_projects()] == ["Viejo"]
+
+
+def test_needs_migration_advierte_si_json_tiene_ids_ausentes_en_db(data_dir):
+    storage.save_project(Project(id="actual01", title="Actual"))
+    (data_dir / "projects.json").write_text(
+        json.dumps([{"id": "faltante", "title": "Pendiente"}]),
+        encoding="utf-8",
+    )
+
+    assert storage.needs_migration() is True
+
+
+def test_needs_migration_no_advierte_si_todos_los_ids_ya_estan(data_dir):
+    storage.save_project(Project(id="igual001", title="Actual"))
+    (data_dir / "projects.json").write_text(
+        json.dumps([{"id": "igual001", "title": "Actual"}]),
+        encoding="utf-8",
+    )
+
+    assert storage.needs_migration() is False
+
+
+def test_needs_migration_json_invalido_con_db_llena_advierte(data_dir):
+    storage.save_project(Project(title="Actual"))
+    (data_dir / "projects.json").write_text("{roto", encoding="utf-8")
+
+    assert storage.needs_migration() is True
+
+
+def test_needs_migration_json_vacio_con_db_llena_no_advierte(data_dir):
+    storage.save_project(Project(title="Actual"))
+    (data_dir / "projects.json").write_text("[]", encoding="utf-8")
+
+    assert storage.needs_migration() is False

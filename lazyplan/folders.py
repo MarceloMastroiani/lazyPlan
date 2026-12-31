@@ -2,10 +2,12 @@
 Creación de carpetas locales para los proyectos de LazyPlan.
 """
 
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+
+from lazyplan import trash
+from lazyplan.slugs import to_slug
 
 
 # Carpeta base por defecto donde se crean los proyectos
@@ -15,7 +17,7 @@ DEFAULT_PROJECTS_DIR = Path.home() / "Proyectos"
 DEFAULT_SUBFOLDERS = ["src", "docs"]
 
 # Carpeta oculta adonde se mueven las carpetas borradas desde la TUI
-TRASH_DIR_NAME = ".lazyplan-trash"
+TRASH_DIR_NAME = trash.TRASH_DIR_NAME
 
 
 @dataclass
@@ -25,15 +27,6 @@ class FolderResult:
     created: list[str] = field(default_factory=list)
     error: str = ""
     trash_path: str = ""
-
-
-def to_slug(title: str) -> str:
-    """Convierte un título a un nombre de carpeta válido."""
-    slug = title.lower().strip()
-    slug = re.sub(r"[^\w\s-]", "", slug) # Esto elimina caracteres no alfanuméricos
-    slug = re.sub(r"[\s_]+", "-", slug) # Esto reemplaza espacios y guiones bajos por guiones
-    slug = re.sub(r"-+", "-", slug).strip("-") # Esto elimina guiones dobles y espacios al principio/fin
-    return slug or "mi-proyecto"
 
 
 def suggested_path(title: str, base_dir: Path | str | None = None) -> Path:
@@ -82,12 +75,19 @@ def check_safe_folder_path(folder_path: str | Path) -> str:
     return ""
 
 
-def delete_project_folder(folder_path: str) -> FolderResult:
+def delete_project_folder(
+    folder_path: str,
+    *,
+    project_id: str = "",
+    project_title: str = "",
+    manifest_path: Path | str | None = None,
+) -> FolderResult:
     """Mueve la carpeta del proyecto a una papelera local recuperable.
 
     No borra contenido de forma definitiva: la mueve a
     ``.lazyplan-trash/`` dentro de la misma carpeta madre, con un nombre
-    único que incluye la fecha y hora.
+    único que incluye la fecha y hora, y registra la entrada en el
+    manifiesto de la papelera.
     """
     if not folder_path:
         return FolderResult(
@@ -116,6 +116,24 @@ def delete_project_folder(folder_path: str) -> FolderResult:
             suffix += 1
 
         folder.rename(destination)
+        try:
+            trash.register_deleted(
+                folder,
+                destination,
+                project_id=project_id,
+                project_title=project_title,
+                manifest_path=manifest_path,
+            )
+        except (OSError, trash.TrashError) as exc:
+            try:
+                destination.rename(folder)
+            except OSError:
+                pass
+            return FolderResult(
+                success=False,
+                path=str(folder),
+                error=f"No se pudo registrar la papelera: {exc}",
+            )
 
         return FolderResult(
             success=True,

@@ -21,8 +21,9 @@ Cuando se te ocurre una idea, no necesitás abrir un editor de texto ni un doc e
 - **Scaffolding de carpetas** — crea la estructura del proyecto (`src/`, `docs/`, `README.md`) con un atajo
 - **Integración con GitHub CLI** — crea el repositorio (público o privado) y hace el push inicial desde la TUI, con timeouts y recuperación si el push falla
 - **Backups automáticos** diarios con rotación, y comandos `backup`, `backups`, `restore` y `doctor`
-- **Borrado seguro de carpetas** — pide confirmación y mueve la carpeta a `.lazyplan-trash` en vez de destruirla
-- **CLI completa**: `new`, `ls`, `search`, `show`, `edit`, `rm`, `open`, `stats`, `backup`, `restore`, `doctor` y `migrate`, con salida `--json`
+- **Borrado seguro de carpetas** — pide confirmación y mueve la carpeta a `.lazyplan-trash`; la papelera local permite listar, restaurar o eliminar definitivamente desde la TUI y la CLI
+- **Exportación a Markdown** con filtros reutilizados de la búsqueda y salida a archivo o stdout
+- **CLI completa**: `new`, `ls`, `search`, `show`, `edit`, `rm`, `open`, `stats`, `export`, `trash`, `backup`, `restore`, `doctor` y `migrate`, con salida `--json`
 - **Command palette** (`ctrl+p`) con acciones propias, ayuda (`?`) y filtros con `1`-`5`
 - **Tema propio** (Onyx + Violet) sobre Textual
 - **Persistencia local** en SQLite, sin backend ni cuenta
@@ -93,6 +94,15 @@ lazyplan rm <id> --yes
 lazyplan open <id>
 lazyplan open <id> --github
 
+# Exportar a Markdown
+lazyplan export --format md --tag salud --sort titulo -o proyectos.md
+lazyplan export --id <id>           # escribe en stdout
+
+# Papelera local de carpetas
+lazyplan trash                      # lista entradas
+lazyplan trash restore <id|nombre>  # restaura a la ruta original
+lazyplan trash purge <id|nombre> --yes
+
 # Ver la carpeta de datos activa
 lazyplan where
 
@@ -137,6 +147,7 @@ Los tokens reconocidos se sacan del título; el resto queda como título. Tambi�
 | `escape` | Limpiar búsqueda |
 | `1` / `2` / `3` / `4` / `5` | Filtrar: todos / cruda / activa / pausada / descartada |
 | `s` | Cambiar orden: recientes / actualizados / prioridad / título |
+| `t` | Abrir la papelera local |
 | `?` | Ayuda |
 | `ctrl+p` | Command palette con acciones de LazyPlan |
 | `q` | Salir |
@@ -160,6 +171,14 @@ Los tokens reconocidos se sacan del título; el resto queda como título. Tambi�
 |---|---|
 | `ctrl+s` | Guardar |
 | `escape` | Cancelar |
+
+### Papelera local
+
+| Tecla | Acción |
+|---|---|
+| `r` / `enter` | Restaurar la carpeta seleccionada a su ruta original |
+| `x` | Eliminar definitivamente (pide confirmación) |
+| `escape` | Volver a la lista |
 
 ### Confirmación de eliminado
 
@@ -208,6 +227,9 @@ lazyplan/
     ├── quick_capture.py          # Parser de #tags !prioridad @stack
     ├── opening.py                # Abrir carpetas y URLs desde CLI/TUI
     ├── folders.py                # Scaffolding y borrado de carpetas de proyecto
+    ├── slugs.py                  # Slugs compartidos por carpetas y GitHub
+    ├── trash.py                  # Manifiesto, restauración y purga de la papelera
+    ├── export.py                 # Exportación de proyectos a Markdown
     ├── github.py                 # Integración con GitHub CLI (gh)
     ├── lazyplan.tcss              # Estilos (tema Onyx + Violet)
     └── screens/
@@ -219,6 +241,7 @@ lazyplan/
         ├── confirm_delete_folder.py # Modal de confirmación de carpeta
         ├── folder_screen.py       # Modal para crear la carpeta del proyecto
         ├── github_screen.py       # Modal para crear el repo en GitHub
+        ├── trash.py               # Papelera local: listar, restaurar y purgar
         └── help.py                # Modal de atajos de teclado
 ```
 
@@ -283,6 +306,20 @@ Por defecto, las carpetas se crean en `~/Proyectos/<slug-del-titulo>/`, con subc
 
 Borrar una carpeta pide confirmación y la mueve a `<carpeta-madre>/.lazyplan-trash/<nombre>-<fecha>/` en vez de eliminarla definitivamente. Se bloquean rutas peligrosas como la raíz, tu carpeta personal, enlaces simbólicos o una carpeta que contenga el directorio actual.
 
+Cada movimiento se registra en `trash.json` dentro de la carpeta de datos. Desde la TUI (`t`) o la CLI (`lazyplan trash`) podés ver las entradas, restaurarlas a su ruta original —revinculando el proyecto si sigue existiendo— o eliminarlas definitivamente con confirmación. Las carpetas movidas por versiones anteriores a `0.4.0` no tienen entrada en el manifiesto y deben recuperarse manualmente desde `.lazyplan-trash`.
+
+### Exportar a Markdown
+
+`lazyplan export` genera un documento Markdown con los proyectos y todos sus campos. Reutiliza los mismos filtros y orden que `ls`/`search`:
+
+```bash
+lazyplan export                         # todos, en stdout
+lazyplan export --id <id> -o idea.md    # un proyecto
+lazyplan export --tag salud --status activa --sort prioridad -o salud.md
+```
+
+Si no hay proyectos que coincidan, el comando falla sin crear el archivo.
+
 ### Integración con GitHub
 
 Al presionar `ctrl+g` desde el detalle de un proyecto, LazyPlan:
@@ -300,7 +337,7 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 
 - **Python 3.11+**
 - **[Textual](https://textual.textualize.io/)** — framework de la TUI
-- **[Typer](https://typer.tiangolo.com/)** — CLI (`new`, `ls`, `search`, `show`, `edit`, `rm`, `open`, `stats`, `backup`, `restore`, `doctor`, `migrate`)
+- **[Typer](https://typer.tiangolo.com/)** — CLI (`new`, `ls`, `search`, `show`, `edit`, `rm`, `open`, `stats`, `export`, `trash`, `backup`, `restore`, `doctor`, `migrate`)
 - **SQLite** — persistencia local, sin base de datos externa
 - **GitHub CLI (`gh`)** — creación de repositorios (opcional)
 
@@ -308,8 +345,8 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 
 - [ ] Stack picker visual con categorías (Backend, Frontend, DevOps, DB)
 - [ ] Templates de proyecto (NestJS API, React App, etc.)
-- [ ] Exportar proyectos a Markdown
-- [ ] Papelera visible y restauración desde la TUI
+- [x] Exportar proyectos a Markdown
+- [x] Papelera visible y restauración desde la TUI y la CLI
 - [x] Abrir el proyecto en el editor (`$EDITOR` / `$LAZYPLAN_EDITOR`) desde el detalle
 - [x] Etiquetas, prioridad y próxima acción
 - [x] CLI completa con `show`, `edit`, `rm`, `open`, `search`, `stats` y `--json`

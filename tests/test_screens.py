@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import pytest
 from textual.widgets import DataTable, Input
@@ -270,5 +271,129 @@ def test_command_palette_incluye_comandos_propios(data_dir):
             assert "Cambiar orden" in titles
             assert "Crear backup" in titles
             assert "Ayuda" in titles
+
+    asyncio.run(scenario())
+
+
+def _prepare_trash(data_dir, title="Demo"):
+    from lazyplan import folders, trash
+
+    folder = data_dir / title
+    folder.mkdir()
+    (folder / "dato.txt").write_text("contenido", encoding="utf-8")
+    project = Project(title=title, folder_path=str(folder))
+    storage.save_project(project)
+    moved = folders.delete_project_folder(
+        str(folder), project_id=project.id, project_title=project.title
+    )
+    assert moved.success
+    project.folder_path = ""
+    storage.save_project(project)
+    return project, folder, trash.load_entries()[0]
+
+
+def test_papelera_modal_restaura_carpeta_y_revincula_proyecto(data_dir):
+    from lazyplan import trash
+    from lazyplan.screens.trash import TrashScreen
+
+    project, folder, entry = _prepare_trash(data_dir, "Demo")
+
+    async def scenario():
+        app = LazyPlanApp()
+        async with app.run_test(size=(120, 45)) as pilot:
+            await pilot.pause()
+            await pilot.press("t")
+            await pilot.pause()
+            assert isinstance(app.screen, TrashScreen)
+            table = app.screen.query_one("#trash-table", DataTable)
+            assert table.row_count == 1
+            assert "Demo" in str(table.get_row_at(0))
+
+            await pilot.press("r")
+            await pilot.pause()
+            await pilot.pause()
+
+            assert folder.is_dir()
+            assert (folder / "dato.txt").read_text(encoding="utf-8") == "contenido"
+            assert storage.get_project(project.id).folder_path == str(folder)
+            assert trash.load_entries() == []
+            assert app.screen.query_one("#trash-table", DataTable).row_count == 0
+
+            await pilot.press("escape")
+            await pilot.pause()
+            assert isinstance(app.screen, MainScreen)
+
+    asyncio.run(scenario())
+
+
+def test_papelera_modal_elimina_definitivamente_con_confirmacion(data_dir):
+    from lazyplan.screens.trash import ConfirmPurgeScreen, TrashScreen
+
+    project, folder, entry = _prepare_trash(data_dir, "Borrar")
+
+    async def scenario():
+        app = LazyPlanApp()
+        async with app.run_test(size=(120, 45)) as pilot:
+            await pilot.pause()
+            await pilot.press("t")
+            await pilot.pause()
+            assert isinstance(app.screen, TrashScreen)
+
+            await pilot.press("x")
+            await pilot.pause()
+            assert isinstance(app.screen, ConfirmPurgeScreen)
+
+            await pilot.press("y")
+            await pilot.pause()
+            await pilot.pause()
+            assert isinstance(app.screen, TrashScreen)
+            assert not Path(entry.trash_path).exists()
+            assert app.screen.query_one("#trash-table", DataTable).row_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_command_palette_interactivo_filtra_y_abre_papelera(data_dir):
+    from lazyplan.screens.trash import TrashScreen
+
+    storage.save_project(Project(title="Cruda"))
+    storage.save_project(Project(title="Activa", status=Status.ACTIVA))
+
+    async def scenario():
+        app = LazyPlanApp()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            await pilot.press(*"filtrar activa")
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+
+            assert isinstance(app.screen, MainScreen)
+            assert app.screen._active_filter == "activa"
+            assert app.screen.query_one(DataTable).row_count == 1
+
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            await pilot.press(*"papelera")
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+            assert isinstance(app.screen, TrashScreen)
+
+    asyncio.run(scenario())
+
+
+def test_snapshot_basico_svg(data_dir):
+    async def scenario():
+        app = LazyPlanApp()
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            svg = app.export_screenshot()
+            assert "<svg" in svg
+            assert "LazyPlan" in svg
 
     asyncio.run(scenario())

@@ -10,7 +10,7 @@ from typing import Iterable, Optional
 
 import typer
 
-from lazyplan import config, db, filtering, github, opening, storage
+from lazyplan import config, db, export as exporter, filtering, github, opening, storage, trash
 from lazyplan.json_legacy import load_json_projects
 from lazyplan.models import Priority, Project, Status
 from lazyplan.quick_capture import parse_quick_capture
@@ -20,6 +20,13 @@ app = typer.Typer(
     help="TUI para capturar y gestionar ideas de proyectos.",
     no_args_is_help=False,
 )
+
+trash_app = typer.Typer(
+    help="Lista, restaura o elimina definitivamente carpetas de la papelera local.",
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
+app.add_typer(trash_app, name="trash")
 
 
 def version_callback(value: bool):
@@ -479,6 +486,187 @@ def stats(json_output: bool = typer.Option(False, "--json", help="Salida JSON.")
         )
 
 
+# ── Papelera local ───────────────────────────────────────────────────────────
+
+
+def _format_trash_date(value: str) -> str:
+    if not value:
+        return "—"
+    return value[:19].replace("T", " ")
+
+
+def _list_trash() -> None:
+    try:
+        entries = trash.load_entries()
+    except trash.TrashError as exc:
+        _fail(str(exc))
+
+    if not entries:
+        typer.echo("La papelera está vacía.")
+        return
+
+    for entry in entries:
+        state = "disponible" if entry.exists else "⚠ carpeta faltante"
+        title = entry.project_title or entry.folder_name
+        typer.echo(
+            f"  {entry.id}  {title}  ·  {entry.original_path}  ·  "
+            f"{_format_trash_date(entry.deleted_at)}  ·  {state}"
+        )
+
+
+def _resolve_trash_entry(query: str) -> trash.TrashEntry:
+    try:
+        matches = trash.find_entries(query)
+    except trash.TrashError as exc:
+        _fail(str(exc))
+    if not matches:
+        _fail(f"No hay ninguna entrada en la papelera que coincida con: {query}")
+    if len(matches) > 1:
+        ids = ", ".join(entry.id for entry in matches)
+        _fail(f"Entrada ambigua '{query}': coincide con {ids}.")
+    return matches[0]
+
+
+def _relink_restored_project(entry: trash.TrashEntry, restored_path: str) -> None:
+    if not entry.project_id:
+        return
+    project = storage.get_project(entry.project_id)
+    if project is None or project.folder_path:
+        return
+    project.folder_path = restored_path
+    project.touch()
+    storage.save_project(project)
+
+
+@trash_app.callback()
+def trash_default(ctx: typer.Context) -> None:
+    """Lista las carpetas que están en la papelera local."""
+    if ctx.invoked_subcommand is None:
+        _list_trash()
+
+
+@trash_app.command("restore")
+def trash_restore(
+    entry: str = typer.Argument(..., metavar="ID|NOMBRE", help="ID, título o carpeta."),
+) -> None:
+    """Restaura una carpeta de la papelera a su ruta original."""
+    item = _resolve_trash_entry(entry)
+    result = trash.restore(item)
+    if not result.success:
+        _fail(f"No se pudo restaurar: {result.error}")
+
+    _relink_restored_project(item, result.path)
+    typer.echo(f"✅  Carpeta restaurada en {result.path}")
+
+
+@trash_app.command("purge")
+def trash_purge(
+    entry: str = typer.Argument(..., metavar="ID|NOMBRE", help="ID, título o carpeta."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="No pide confirmación."),
+) -> None:
+    """Elimina definitivamente una carpeta de la papelera."""
+    item = _resolve_trash_entry(entry)
+    if not yes and not typer.confirm(
+        f"¿Eliminar definitivamente '{item.folder_name}' de la papelera? "
+        "Esta acción no se puede deshacer.",
+        default=False,
+    ):
+        typer.echo("Eliminación cancelada.")
+        raise typer.Exit(code=1)
+
+    result = trash.purge(item)
+    if not result.success:
+        _fail(f"No se pudo eliminar: {result.error}")
+    typer.echo(f"✅  Eliminada definitivamente: {result.path}")
+
+
+# ── Exportación ──────────────────────────────────────────────────────────────
+
+
+@app.command("export")
+def export_markdown(
+    format: str = typer.Option("md", "--format", "-f", help="Formato de salida (md)."),
+    output: Optional[Path] = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Archivo de salida. Si se omite o es '-', escribe en stdout.",
+    ),
+    ids: Optional[list[str]] = typer.Option(
+        None,
+        "--id",
+        help="ID o prefijo de proyecto a exportar (repetible).",
+    ),
+    status: Optional[Status] = typer.Option(None, "--status", help="Filtra por estado."),
+    tag: Optional[str] = typer.Option(None, "--tag", help="Filtra por etiqueta."),
+    priority: Optional[Priority] = typer.Option(
+        None, "--priority", "-p", help="Filtra por prioridad."
+    ),
+    query: str = typer.Option("", "--search", "-q", help="Busca en todos los campos."),
+    sort: str = typer.Option(
+        "recientes", "--sort", help="recientes | actualizados | prioridad | titulo"
+    ),
+) -> None:
+    """Exporta proyectos a Markdown."""
+    fmt = (format or "").strip().lower()
+    if fmt not in {"md", "markdown"}:
+        _fail(f"Formato no soportado: {format}. Usá 'md'.")
+    if sort not in filtering.SORT_LABELS:
+        choices = ", ".join(filtering.SORT_KEYS)
+        _fail(f"Orden inválido: {sort}. Usá uno de: {choices}.")
+
+    if storage.needs_migration():
+        typer.echo(
+            "⚠  Hay datos en projects.json sin migrar. Corré: lazyplan migrate",
+            err=True,
+        )
+
+    if ids:
+        projects = _dedupe_projects([_resolve_project(item) for item in ids])
+    else:
+        projects = storage.load_projects()
+
+    projects = [
+        project
+        for project in projects
+        if filtering.matches(
+            project,
+            query=query,
+            status=status,
+            tag=tag,
+            priority=priority,
+        )
+    ]
+    projects = filtering.sort_projects(projects, sort)
+
+    if not projects:
+        _fail("No hay proyectos para exportar.")
+
+    content = exporter.render_projects(projects)
+    if output is None or str(output) == "-":
+        typer.echo(content, nl=False)
+        return
+
+    destination = output.expanduser()
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        _fail(f"No se pudo escribir {destination}: {exc}")
+    typer.echo(f"✅  Exportados {len(projects)} proyectos a {destination}")
+
+
+def _dedupe_projects(projects: list[Project]) -> list[Project]:
+    seen: set[str] = set()
+    result: list[Project] = []
+    for project in projects:
+        if project.id in seen:
+            continue
+        seen.add(project.id)
+        result.append(project)
+    return result
+
+
 # ── Utilidades de datos ──────────────────────────────────────────────────────
 
 
@@ -490,6 +678,7 @@ def where():
     typer.echo(f"Carpeta de datos: {path}  ({kind})")
     typer.echo(f"Base de datos:    {config.db_file()}")
     typer.echo(f"JSON legacy:      {config.legacy_json_file()}")
+    typer.echo(f"Papelera:         {config.trash_manifest_file()}")
     if not path.exists():
         typer.echo("(la carpeta todavía no existe; se crea al guardar)")
 
@@ -647,6 +836,20 @@ def doctor():
         )
     else:
         typer.echo("Backups:          ⚠ todavía no hay backups")
+
+    try:
+        trash_entries = trash.load_entries()
+    except trash.TrashError as exc:
+        typer.echo(f"Papelera:         ❌ {exc}")
+        healthy = False
+    else:
+        if trash_entries:
+            typer.echo(
+                f"Papelera:         ✅ {len(trash_entries)} entradas "
+                f"({config.trash_manifest_file()})"
+            )
+        else:
+            typer.echo("Papelera:         ✅ vacía")
 
     gh_ok = github.gh_available()
     typer.echo(

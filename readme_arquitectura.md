@@ -89,7 +89,7 @@ flowchart TD
     User([👤 Usuario])
 
     subgraph Entrada [Dos formas de entrar]
-        CLI["⌨️ CLI<br/>new / ls / search / show / edit / rm / open / stats / backup / migrate"]
+        CLI["⌨️ CLI<br/>new / ls / search / show / edit / rm / open / stats / export / trash / backup / migrate"]
         TUI["🖥️ TUI<br/>pantallas Textual"]
     end
 
@@ -113,6 +113,8 @@ flowchart TD
 
     subgraph Efectos [Efectos externos]
         FOLDERS["📁 folders.py<br/>crear y borrar carpetas"]
+        TRASH["🗑️ trash.py<br/>manifiesto y restauración"]
+        EXPORT["📝 export.py<br/>salida Markdown"]
         GITHUB["🐙 github.py<br/>habla con gh"]
         FS[("📂 Disco")]
         GH[("🌐 GitHub")]
@@ -138,7 +140,11 @@ flowchart TD
 
     APP --> FOLDERS
     APP --> GITHUB
+    APP --> TRASH
+    CLI --> EXPORT
     FOLDERS --> FS
+    FOLDERS --> TRASH
+    TRASH --> FS
     GITHUB --> GH
 
     classDef user fill:#FFE8A3,stroke:#B08900,stroke-width:2px,color:#333
@@ -151,7 +157,7 @@ flowchart TD
     class CLI,TUI ui
     class APP,MODELS,CONFIG core
     class STORAGE,STORE,DB,SQLITE,LEGACY,JSON data
-    class FOLDERS,GITHUB,FS,GH effect
+    class FOLDERS,GITHUB,TRASH,EXPORT,FS,GH effect
 ```
 
 ### 3.2 El mismo mapa en ASCII (para cualquier editor)
@@ -166,7 +172,7 @@ flowchart TD
    ┌──────▼───────┐                   ┌───────▼────────┐
    │  ⌨️  CLI      │                   │  🖥️  TUI        │
    │ new / ls     │                   │  MainScreen    │
-   │ where/migrate│                   │  DetailScreen  │
+   │ export/trash │                   │  DetailScreen  │
    └──────┬───────┘                   │  EditorScreen  │
           │                           └───────┬────────┘
           │                                   │
@@ -200,6 +206,8 @@ flowchart TD
    Al costado, como cajas aparte:
    🧭 config.py   → decide en qué carpeta están los datos
    📁 folders.py  → crea/borra carpetas reales del disco
+   🗑️ trash.py    → registra y restaura entradas de la papelera
+   📝 export.py   → convierte proyectos en Markdown
    🐙 github.py   → ejecuta gh y git para crear repos
 ```
 
@@ -218,10 +226,13 @@ un trabajo claro.
 | `sqlite_store.py` | El empleado SQL | Traduce `Project` a filas y filas a `Project`; hace CRUD | No dibuja pantallas |
 | `storage.py` | El mostrador | Es la API pública de persistencia; esconde el SQL | No tiene lógica de pantallas |
 | `json_legacy.py` | El traductor | Lee el `projects.json` del formato viejo | No migra por sí solo |
-| `cli.py` | La ventanilla de texto | Comandos `new`, `ls`, `where`, `migrate` | No abre la TUI |
-| `app.py` | El punto de entrada | Prepara el tema, abre la pantalla principal y presta 3 operaciones de datos | No sabe SQL |
-| `screens/*.py` | Las pantallas | Muestran la lista, el detalle, el editor y los modales | No saben SQL |
-| `folders.py` | El carpintero | Crea y borra carpetas reales de proyectos | No toca la base |
+| `cli.py` | La ventanilla de texto | Comandos de captura, consulta, edición, exportación, papelera, backups y migración | No abre la TUI |
+| `app.py` | El punto de entrada | Prepara el tema, abre la pantalla principal y presta operaciones de datos y papelera | No sabe SQL |
+| `screens/*.py` | Las pantallas | Muestran la lista, el detalle, el editor, la papelera y los modales | No saben SQL |
+| `folders.py` | El carpintero | Crea carpetas reales de proyectos y las mueve a la papelera | No toca la base |
+| `slugs.py` | El normalizador | Convierte títulos en slugs para carpetas y GitHub | No toca la base |
+| `trash.py` | El archivo de la papelera | Mantiene `trash.json`, restaura y elimina definitivamente | No toca la base |
+| `export.py` | El redactor | Renderiza proyectos como Markdown | No toca la base |
 | `github.py` | El ayudante de GitHub | Ejecuta `gh` y `git` para crear repositorios | No toca la base |
 
 ### 4.1 `models.py`: la ficha del proyecto
@@ -236,6 +247,9 @@ Un proyecto es un objeto con estos datos:
 - `links`: una lista de enlaces.
 - `github_url`: la URL del repositorio, si tiene.
 - `folder_path`: la carpeta local, si tiene.
+- `tags`: lista de etiquetas.
+- `priority`: ninguna, baja, media o alta.
+- `next_action`: próxima acción concreta.
 - `created_at` y `updated_at`: fechas.
 
 `Status` es una lista cerrada de opciones. Eso evita que alguien guarde un
@@ -250,6 +264,7 @@ Por defecto:
 ```text
 ~/.local/share/lazyplan/
 ├── lazyplan.db       ← la base nueva
+├── trash.json        ← manifiesto de carpetas en la papelera
 ├── backups/          ← backups automáticos y pre-restore
 └── projects.json     ← el archivo viejo, si venís de una versión anterior
 ```
@@ -366,6 +381,11 @@ lazyplan edit <id> --priority alta --tags "web, ia" --next "Escribir README"
 lazyplan rm <id> --yes
 lazyplan open <id> [--folder | --github]
 lazyplan stats [--json]
+lazyplan export --format md --tag salud --sort titulo -o proyectos.md
+lazyplan export --id <id>
+lazyplan trash
+lazyplan trash restore <id|nombre>
+lazyplan trash purge <id|nombre> --yes
 lazyplan where
 lazyplan migrate
 lazyplan backup
@@ -379,7 +399,10 @@ opciones clásicas y stdin. `ls`/`search` comparten filtros y búsqueda sin
 acentos. `show`/`edit`/`rm` resuelven el proyecto por ID o prefijo único.
 `open` abre la carpeta local o GitHub con `opening.py`. `stats` resume el
 estado de la base y `--json` está disponible en los comandos de lectura.
-`where` muestra qué carpeta está usando. `migrate` pasa los datos del JSON
+`export` reutiliza los filtros y el orden de `ls`/`search` para generar
+Markdown en stdout o en un archivo. `trash` lista el manifiesto, restaura
+carpetas a su ruta original (revinculando el proyecto) y permite purgarlas con
+confirmación. `where` muestra qué carpeta está usando. `migrate` pasa los datos del JSON
 viejo a SQLite. `backup`/`backups`/`restore` manejan copias seguras de la base y
 `doctor` revisa integridad, esquema, migración pendiente y las herramientas
 `gh` y `git`.
@@ -395,11 +418,13 @@ viejo a SQLite. `backup`/`backups`/`restore` manejan copias seguras de la base y
    - `get_project(id)` (para refrescar el detalle)
    - `save_project(project)`
    - `delete_project(id)`
-4. Extiende el command palette (`ctrl+p`) con `get_system_commands()`:
-   nuevo proyecto, buscar, filtros por estado, cambiar orden, backup y ayuda.
+4. Expone `restore_trash_entry()` y `purge_trash_entry()` para la papelera.
+5. Extiende el command palette (`ctrl+p`) con `get_system_commands()`:
+   nuevo proyecto, buscar, filtros por estado, cambiar orden, papelera, backup
+   y ayuda.
 
-Esas operaciones de datos son delegados: simplemente llaman a `storage.py`. La
-app no tiene SQL ni sabe cómo se guarda un proyecto.
+Esas operaciones de datos son delegados: simplemente llaman a `storage.py` o
+`trash.py`. La app no tiene SQL ni sabe cómo se guarda un proyecto.
 
 ### 4.9 `screens/`: las pantallas
 
@@ -412,6 +437,8 @@ Cada pantalla tiene una responsabilidad:
 - `editor.py`: el formulario para crear o editar, incluyendo etiquetas,
   prioridad y próxima acción.
 - `help.py`: modal de ayuda con los atajos (`?`).
+- `trash.py`: la papelera local, con restauración (`r`/`enter`) y purga
+  confirmada (`x`).
 - `confirm_delete.py`: el modal que pregunta “¿seguro?” antes de borrar un proyecto.
 - `confirm_delete_folder.py`: el modal que pregunta “¿seguro?” antes de mandar la carpeta a la papelera.
 - `folder_screen.py`: el modal para crear o mandar la carpeta local a la papelera.
@@ -421,28 +448,34 @@ Cada pantalla tiene una responsabilidad:
 Las pantallas **no hablan con SQLite**. Le piden los datos a la app, y la app se
 los pide a `storage.py`.
 
-### 4.10 `folders.py`, `github.py` y `opening.py`: los ayudantes externos
+### 4.10 `folders.py`, `trash.py`, `export.py`, `slugs.py`, `github.py` y `opening.py`
 
 Estos archivos hacen cosas por fuera de la base:
 
 - `opening.py`: abre carpetas con `LAZYPLAN_EDITOR`/`VISUAL`/`EDITOR` o el
   gestor de archivos del sistema, y abre URLs con el navegador. En la TUI usa
   `app.suspend()` cuando hay un editor interactivo.
-- `filtering.py` y `quick_capture.py` no tocan la base: resuelven búsqueda,
-  filtros, orden y el parser de captura rápida.
-
+- `filtering.py`, `quick_capture.py` y `export.py` no tocan la base: resuelven
+  búsqueda, filtros, orden, captura rápida y renderizado Markdown.
+- `slugs.py`: única implementación de `to_slug()`, compartida por carpetas y
+  GitHub para que ambos generen el mismo nombre.
 - `folders.py`: crea la carpeta del proyecto en `~/Proyectos/<slug>/` con
   subcarpetas `src/` y `docs/`, y un `README.md`. Para borrarla no usa
-  `rmtree`: valida que la ruta sea segura y la mueve a `.lazyplan-trash/`
-  dentro de la misma carpeta madre.
+  `rmtree`: valida que la ruta sea segura, la mueve a `.lazyplan-trash/`
+  dentro de la misma carpeta madre y registra la entrada en `trash.py`. Si el
+  manifiesto no se puede actualizar, intenta devolver la carpeta a su lugar.
+- `trash.py`: lee y escribe `trash.json` de forma atómica, resuelve entradas
+  por ID, título o carpeta, restaura a la ruta original sin pisar nada y purga
+  solo rutas que estén directamente dentro de `.lazyplan-trash`. Un
+  manifiesto corrupto no se sobrescribe.
 - `github.py`: ejecuta `gh repo create` (con `--source` y `--push` si hay
   carpeta local), prepara `git init`, `commit` y `push`, usa timeouts,
   desactiva prompts interactivos y reintenta el push si el repo ya existía
   por un intento anterior.
 
-Los dos devuelven objetos de resultado (`FolderResult`, `GitHubResult`) con
-`success`, `path`/`url` y `error`. Así la pantalla puede mostrar un mensaje
-claro en vez de romperse.
+Todos devuelven objetos de resultado (`FolderResult`, `TrashResult`,
+`GitHubResult`, etc.) con `success`, `path`/`url` y `error`. Así la pantalla
+puede mostrar un mensaje claro en vez de romperse.
 
 ---
 
@@ -788,19 +821,22 @@ El nombre nuevo dice exactamente qué es: el JSON viejo.
 ### 9.10 Tests
 
 Antes había 17 tests, pero la CLI rota impedía ejecutarlos. Después de reparar
-la CLI, volvieron a pasar. En la base de la Fase 0 eran **20**; en la 0.3.0 son **69**:
+la CLI, volvieron a pasar. En la base de la Fase 0 eran **20**; en la 0.4.0 son **91**:
 
-- `tests/test_cli.py`: comandos, migración y aislamiento de datos.
-- `tests/test_sqlite_store.py`: guardar, leer, borrar, ordenar e importar.
-- `tests/test_screens.py`: borrar desde la lista, borrar desde el detalle,
-  crear y editar con recarga de la lista.
+- `tests/test_cli.py`: comandos, migración, exportación, papelera y aislamiento de datos.
+- `tests/test_sqlite_store.py`: guardar, leer, borrar, ordenar, importar y detectar migraciones pendientes.
+- `tests/test_screens.py`: borrar, crear/editar, filtros, búsqueda, papelera, command palette interactivo y snapshot SVG básico.
+- `tests/test_folders.py`, `tests/test_trash.py` y `tests/test_slugs.py`:
+  carpetas, manifiesto/restauración/purga y slugs compartidos.
 
 Los tests usan una carpeta temporal (`tmp_path`), así que **no tocan tus datos
 reales**.
 
 ---
 
-## 10. Alcance de la Fase 1 (0.3.0)
+## 10. Alcance de las fases 1 y 2
+
+### Fase 1 (0.3.0)
 
 Para que quede claro qué cambió y qué se mantuvo:
 
@@ -819,6 +855,20 @@ Para que quede claro qué cambió y qué se mantuvo:
   `subprocess` de la biblioteca estándar.
 - **Datos de producción intactos.** Todas las pruebas se hicieron en carpetas
   temporales.
+
+### Fase 2 (0.4.0)
+
+- **Papelera visible.** Manifiesto `trash.json` en la carpeta de datos, CLI
+  `trash` / `trash restore` / `trash purge` y modal en la TUI (`t`) con
+  restauración (`r`/`enter`) y eliminación definitiva confirmada (`x`).
+  Restaurar revincula el proyecto si todavía existe y no tiene carpeta.
+- **Exportación Markdown.** `lazyplan export` acepta `--format md`, `--id`
+  repetible, los mismos filtros/orden que `ls` y salida a archivo o stdout.
+- **Deuda técnica.** `needs_migration()` ahora también avisa cuando la base
+  tiene datos pero `projects.json` contiene IDs ausentes o es inválido;
+  `to_slug()` vive en `slugs.py`.
+- **Tests.** Se suman pruebas de papelera, exportación, slugs, migración
+  conservadora, command palette interactivo y snapshot SVG básico.
 
 ---
 
@@ -898,7 +948,10 @@ lazyplan/
 │   ├── filtering.py              # búsqueda sin acentos, filtros y orden
 │   ├── quick_capture.py          # parser de #tags !prioridad @stack
 │   ├── opening.py                # abrir carpetas y URLs
-│   ├── folders.py                # crear/borrar carpetas
+│   ├── folders.py                # crear/mover carpetas
+│   ├── slugs.py                  # slugs compartidos
+│   ├── trash.py                  # manifiesto, restauración y purga
+│   ├── export.py                 # exportación Markdown
 │   ├── github.py                 # gh + git
 │   ├── lazyplan.tcss             # estilos
 │   └── screens/
@@ -910,6 +963,7 @@ lazyplan/
 │       ├── confirm_delete_folder.py
 │       ├── folder_screen.py
 │       ├── github_screen.py
+│       ├── trash.py
 │       └── help.py
 ├── .github/workflows/ci.yml     # tests en Python 3.11, 3.12 y 3.13
 └── tests/
@@ -921,7 +975,9 @@ lazyplan/
     ├── test_github.py
     ├── test_capture.py
     ├── test_migrations.py
-    └── test_opening.py
+    ├── test_opening.py
+    ├── test_trash.py
+    └── test_slugs.py
 ```
 
 ---
@@ -976,31 +1032,29 @@ folders + github
 
 No son urgentes, pero están anotadas:
 
-1. **`needs_migration`**: hoy deja de avisar cuando la base ya tiene datos,
-   aunque el JSON viejo siga existiendo. Se podría hacer más conservador.
-2. **Slug duplicado**: `folders.py` y `github.py` tienen la misma lógica para
-   convertir un título en nombre de carpeta. Se podría unificar.
-3. **Papelera visible**: las carpetas se mueven a `.lazyplan-trash`, pero
-   todavía no hay un comando para listarlas o restaurarlas desde LazyPlan.
-4. **Tests de TUI**: faltan snapshots visuales y tests de command palette
-   interactivo (hoy se cubren comandos y pantallas por separado).
-5. **Exportación a Markdown** y fechas en UTC: quedaron fuera de la Fase 1.
+1. **Fechas en UTC**: los timestamps actuales usan hora local ISO; unificarlos
+   requiere decidir compatibilidad con datos existentes.
+2. **Papelera histórica**: las carpetas movidas por versiones anteriores a
+   0.4.0 no tienen entrada en `trash.json` y solo pueden recuperarse a mano.
+3. **Snapshots visuales completos**: hay un snapshot SVG básico, pero faltan
+   comparaciones visuales estables de todas las pantallas.
+4. **Fase 3 de producto**: stack picker visual y templates de proyecto.
 
-La fase 0 quedó resuelta en la versión 0.2.1. La fase 1 (captura rápida, CLI
-completa, etiquetas, prioridad, próxima acción, búsqueda sin acentos, filtros,
-orden, ayuda, command palette y apertura de carpeta/GitHub) quedó en 0.3.0.
+La fase 0 quedó resuelta en la versión 0.2.1. La fase 1 quedó en 0.3.0 y la
+fase 2 (papelera visible, exportación Markdown, `needs_migration` más
+conservador, slug unificado y tests de TUI) quedó en 0.4.0.
 
 ---
 
 ## 16. Resumen en 10 líneas
 
 1. La base SQLite es la única fuente de verdad.
-2. La CLI cubre captura rápida, listado, búsqueda, detalle, edición, borrado, apertura, estadísticas, migración, backups y diagnóstico.
+2. La CLI cubre captura rápida, listado, búsqueda, detalle, edición, borrado, apertura, estadísticas, exportación Markdown, papelera, migración, backups y diagnóstico.
 3. `migrate` importa el JSON viejo, lo respalda y nunca lo borra.
 4. La TUI recarga la lista y el detalle desde la base al volver a pantalla.
 5. Las pantallas se abren directamente, sin nombres mágicos.
-6. Borrar un proyecto o mandar una carpeta a la papelera pide confirmación.
+6. Borrar un proyecto o mandar una carpeta a la papelera pide confirmación; la papelera se ve y se restaura desde la TUI o la CLI.
 7. `storage.py` solo persiste; no maneja listas en memoria.
 8. Los datos de producción y desarrollo se separan con `--data-dir`.
-9. Hay backups automáticos diarios con rotación, `backup`, `restore` y `doctor`.
-10. El esquema está versionado (v2), GitHub corre con timeouts y hay CI con 68 tests que pasan.
+9. Hay backups automáticos diarios con rotación, `backup`, `restore`, `doctor` y exportación Markdown.
+10. El esquema está versionado (v2), los slugs están unificados, GitHub corre con timeouts y hay CI con 91 tests que pasan.

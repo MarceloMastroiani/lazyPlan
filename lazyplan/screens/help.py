@@ -12,7 +12,8 @@ HELP_TEXT = """[b]Lista de proyectos[/b]
   ctrl+f  buscar             esc    limpiar búsqueda
   1  todos   2  cruda   3  activa   4  pausada   5  descartada
   s  cambiar orden (recientes / actualizados / prioridad / título)
-  ?  ayuda                   q      salir
+  t  papelera local          ?      ayuda
+  q  salir
 
 [b]Detalle del proyecto[/b]
   e  editar                  d      eliminar
@@ -22,6 +23,10 @@ HELP_TEXT = """[b]Lista de proyectos[/b]
 
 [b]Editor[/b]
   ctrl+s  guardar            esc    cancelar
+
+[b]Papelera local[/b]
+  r / enter  restaurar       x      eliminar definitivamente
+  esc        volver
 
 [b]Captura rápida por CLI[/b]
   lazyplan new "Mi idea #salud !alta @Python"

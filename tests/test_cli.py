@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -365,3 +366,136 @@ def test_open_usa_opening(data_dir, monkeypatch):
     result = runner.invoke(app, ["open", project_id, "--github"])
     assert result.exit_code == 0, _output(result)
     assert calls[-1] == ("url", "https://github.com/me/demo")
+
+
+def test_trash_list_restore_y_purge(data_dir):
+    from lazyplan import folders, trash
+
+    folder = data_dir / "Mi Carpeta"
+    folder.mkdir()
+    (folder / "dato.txt").write_text("hola", encoding="utf-8")
+    project = Project(title="Proyecto Demo", folder_path=str(folder))
+    storage.save_project(project)
+
+    moved = folders.delete_project_folder(
+        str(folder),
+        project_id=project.id,
+        project_title=project.title,
+    )
+    assert moved.success
+    project.folder_path = ""
+    storage.save_project(project)
+
+    listed = runner.invoke(app, ["trash"])
+    assert listed.exit_code == 0, _output(listed)
+    output = _output(listed)
+    assert "Proyecto Demo" in output
+    assert str(folder) in output
+    entry = trash.load_entries()[0]
+
+    restored = runner.invoke(app, ["trash", "restore", project.title])
+    assert restored.exit_code == 0, _output(restored)
+    assert folder.is_dir()
+    assert (folder / "dato.txt").read_text(encoding="utf-8") == "hola"
+    assert storage.get_project(project.id).folder_path == str(folder)
+    assert trash.load_entries() == []
+
+    folders.delete_project_folder(
+        str(folder),
+        project_id=project.id,
+        project_title=project.title,
+    )
+    entry = trash.load_entries()[0]
+    cancelled = runner.invoke(app, ["trash", "purge", entry.id], input="n\n")
+    assert cancelled.exit_code != 0
+    assert Path(entry.trash_path).exists()
+
+    purged = runner.invoke(app, ["trash", "purge", entry.id, "--yes"])
+    assert purged.exit_code == 0, _output(purged)
+    assert not Path(entry.trash_path).exists()
+    assert trash.load_entries() == []
+
+
+def test_trash_vacia_y_busqueda_inexistente(data_dir):
+    from lazyplan import trash
+
+    empty = runner.invoke(app, ["trash"])
+    assert empty.exit_code == 0, _output(empty)
+    assert "vacía" in _output(empty).lower()
+
+    missing = runner.invoke(app, ["trash", "restore", "no-existe"])
+    assert missing.exit_code != 0
+    assert trash.load_entries() == []
+
+
+def test_export_markdown_stdout_por_id(data_dir):
+    project = Project(
+        title="App de turnos",
+        description="Gestión de turnos médicos",
+        stack=["Python", "Textual"],
+        tags=["salud", "web"],
+        priority=Priority.ALTA,
+        next_action="Llamar a dos clínicas",
+        links=["https://ejemplo.com"],
+        github_url="https://github.com/me/turnos",
+        folder_path="/tmp/turnos",
+    )
+    storage.save_project(project)
+    storage.save_project(Project(title="Otra idea"))
+
+    result = runner.invoke(app, ["export", "--format", "md", "--id", project.id[:4]])
+
+    assert result.exit_code == 0, _output(result)
+    assert "# Proyectos LazyPlan" in result.output
+    assert "## App de turnos" in result.output
+    assert "Otra idea" not in result.output
+    assert "**Etiquetas:** #salud #web" in result.output
+    assert "**Prioridad:** 🔴 Alta" in result.output
+    assert "**Próxima acción:** Llamar a dos clínicas" in result.output
+    assert "Gestión de turnos médicos" in result.output
+    assert "https://ejemplo.com" in result.output
+
+
+def test_export_markdown_a_archivo_con_filtros_y_orden(data_dir):
+    storage.save_project(
+        Project(title="Zeta", tags=["salud"], priority=Priority.BAJA, created_at="2026-01-01T00:00:00")
+    )
+    storage.save_project(
+        Project(title="Alfa", tags=["salud"], priority=Priority.ALTA, created_at="2026-02-01T00:00:00")
+    )
+    storage.save_project(Project(title="Otra", tags=["web"], priority=Priority.ALTA))
+    destination = data_dir / "exports" / "salud.md"
+
+    result = runner.invoke(
+        app,
+        [
+            "export",
+            "-f",
+            "markdown",
+            "--tag",
+            "salud",
+            "--sort",
+            "titulo",
+            "-o",
+            str(destination),
+        ],
+    )
+
+    assert result.exit_code == 0, _output(result)
+    assert destination.exists()
+    content = destination.read_text(encoding="utf-8")
+    assert "## Alfa" in content and "## Zeta" in content
+    assert "Otra" not in content
+    assert content.index("## Alfa") < content.index("## Zeta")
+
+
+def test_export_valida_formato_orden_y_vacio(data_dir):
+    invalid_format = runner.invoke(app, ["export", "--format", "pdf"])
+    assert invalid_format.exit_code != 0
+
+    invalid_sort = runner.invoke(app, ["export", "--sort", "inventado"])
+    assert invalid_sort.exit_code != 0
+
+    empty = runner.invoke(app, ["export"])
+    assert empty.exit_code != 0
+    assert "no hay proyectos" in _output(empty).lower()

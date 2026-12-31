@@ -123,35 +123,72 @@ def import_projects(projects: list[Project], *, replace: bool = False) -> int:
     return len(projects)
 
 
-def _db_has_projects(db_path: Path) -> bool | None:
-    """Lee la base en modo solo-lectura.
+def _db_project_ids(db_path: Path) -> set[str] | None:
+    """Lee los IDs de la base en modo solo-lectura.
 
-    Devuelve True/False si pudo consultar, o None si la base existe pero
-    todavía no tiene la tabla (o no se puede leer).
+    Devuelve el conjunto de IDs si pudo consultar la tabla, o None si la base
+    todavía no tiene la tabla o no se puede leer.
     """
     uri = db_path.resolve().as_uri() + "?mode=ro"
     try:
         conn = sqlite3.connect(uri, uri=True)
         try:
-            row = conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone()
+            rows = conn.execute("SELECT id FROM projects").fetchall()
         finally:
             conn.close()
     except sqlite3.Error:
         return None
-    return row is not None
+    return {str(row[0]) for row in rows}
+
+
+def _legacy_json_status() -> tuple[set[str] | None, bool] | None:
+    """Devuelve (IDs del JSON, es_válido) o None si el archivo no existe.
+
+    Un JSON vacío devuelve un conjunto vacío válido. Un JSON con elementos
+    sin ID no permite verificar si ya fue importado y se considera pendiente.
+    """
+    path = config.legacy_json_file()
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, False
+    if not isinstance(data, list):
+        return None, False
+    if not data:
+        return set(), True
+
+    ids: set[str] = set()
+    for item in data:
+        if not isinstance(item, dict) or not item.get("id"):
+            return None, False
+        ids.add(str(item["id"]))
+    return ids, True
 
 
 def needs_migration() -> bool:
-    """True si hay un projects.json con datos y la base está vacía.
+    """True si hay un projects.json con datos que podrían no estar en SQLite.
 
     No crea ni modifica la base: se puede usar desde comandos de solo lectura.
+    Si la base todavía no tiene proyectos, cualquier projects.json existente
+    cuenta como pendiente. Si la base ya tiene datos, solo se considera
+    pendiente cuando el JSON no se puede verificar o contiene IDs que no están
+    en la base (por ejemplo, una migración parcial o un JSON residual distinto).
     """
-    if not config.legacy_json_file().exists():
+    status = _legacy_json_status()
+    if status is None:
         return False
 
+    legacy_ids, valid = status
     db_path = config.db_file()
     if not db_path.exists():
         return True
 
-    has_projects = _db_has_projects(db_path)
-    return has_projects is None or has_projects is False
+    db_ids = _db_project_ids(db_path)
+    if db_ids is None or not db_ids:
+        return True
+
+    if not valid or legacy_ids is None:
+        return True
+    return any(project_id not in db_ids for project_id in legacy_ids)

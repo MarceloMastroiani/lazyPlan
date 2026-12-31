@@ -253,7 +253,8 @@ Screen {
 }
 /* ── Confirm delete modal ───────────────────────────────── */
 ConfirmDeleteScreen,
-ConfirmDeleteFolderScreen {
+ConfirmDeleteFolderScreen,
+ConfirmPurgeScreen {
     align: center middle;
 }
 #confirm-dialog {
@@ -441,4 +442,49 @@ HelpScreen {
 #help-body {
     color: $foreground;
     height: auto;
+}
+
+
+/* ── Papelera local ─────────────────────────────────────── */
+
+TrashScreen {
+    align: center middle;
+}
+
+#trash-dialog {
+    width: 110;
+    max-width: 95%;
+    height: 80%;
+    padding: 1 2;
+    border: thick $primary;
+    background: $surface;
+}
+
+#trash-title {
+    color: $primary;
+    text-style: bold;
+    height: 1;
+}
+
+#trash-subtitle {
+    color: $secondary;
+    height: 1;
+    margin-bottom: 1;
+}
+
+#trash-table {
+    height: 1fr;
+    border: round $secondary;
+    background: $background;
+}
+
+#trash-status {
+    height: 1;
+    margin-top: 1;
+}
+
+#trash-hint {
+    color: $secondary;
+    text-align: center;
+    height: 1;
 }

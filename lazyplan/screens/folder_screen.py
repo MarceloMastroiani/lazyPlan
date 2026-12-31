@@ -99,7 +99,9 @@ class FolderScreen(LazyPlanModalScreen):
             return
 
         result = folders.delete_project_folder(
-            self._project.folder_path
+            self._project.folder_path,
+            project_id=self._project.id,
+            project_title=self._project.title,
         )
 
         if not result.success:
