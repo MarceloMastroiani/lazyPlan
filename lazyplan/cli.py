@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Optional
 
 import typer
 
-from lazyplan import config, db, storage
+from lazyplan import config, db, github, storage
 from lazyplan.json_legacy import load_json_projects
 from lazyplan.models import Project, Status
 
@@ -68,6 +69,7 @@ def new(
         typer.echo("El título es obligatorio.", err=True)
         raise typer.Exit(code=1)
 
+    _auto_backup_silently()
     stack_list = [s.strip() for s in stack.split(",") if s.strip()]
     project = Project(
         title=title,
@@ -115,6 +117,162 @@ def _timestamp() -> str:
 
 def _backup_path(path: Path) -> Path:
     return path.with_name(f"{path.name}.bak-{_timestamp()}")
+
+
+def _auto_backup_silently() -> None:
+    """Intenta el backup diario sin impedir que la operación principal siga."""
+    try:
+        db.maybe_auto_backup()
+    except (OSError, sqlite3.Error):
+        pass
+
+
+@app.command()
+def backup():
+    """Crea una copia de seguridad de la base de datos."""
+    try:
+        destination = db.create_backup()
+    except (OSError, sqlite3.Error) as exc:
+        typer.echo(f"No se pudo crear el backup: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    if destination is None:
+        typer.echo("No hay base de datos todavía; no se creó ningún backup.", err=True)
+        raise typer.Exit(code=1)
+
+    typer.echo(f"✅ Backup creado: {destination}")
+
+
+@app.command()
+def backups():
+    """Lista los backups automáticos disponibles."""
+    items = db.list_backups()
+    if not items:
+        typer.echo("No hay backups todavía. Usá: lazyplan backup")
+        return
+
+    for path in reversed(items):
+        try:
+            size_kb = path.stat().st_size / 1024
+        except OSError:
+            size_kb = 0
+        typer.echo(f"  {path.name}  ({size_kb:.1f} KB)")
+
+
+@app.command()
+def restore(
+    backup_file: Optional[Path] = typer.Argument(
+        None,
+        help="Archivo de backup a restaurar.",
+    ),
+    latest: bool = typer.Option(
+        False,
+        "--latest",
+        help="Usa el backup automático más reciente.",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        "-y",
+        help="No pide confirmación.",
+    ),
+):
+    """Restaura la base de datos desde un backup."""
+    if latest and backup_file is not None:
+        typer.echo("Usá un archivo o --latest, no los dos.", err=True)
+        raise typer.Exit(code=1)
+
+    if latest:
+        source = db.latest_backup()
+        if source is None:
+            typer.echo("No hay backups automáticos para restaurar.", err=True)
+            raise typer.Exit(code=1)
+    elif backup_file is not None:
+        source = backup_file.expanduser()
+    else:
+        typer.echo("Indicá un archivo de backup o usá --latest.", err=True)
+        raise typer.Exit(code=1)
+
+    if not source.exists():
+        typer.echo(f"No existe el backup: {source}", err=True)
+        raise typer.Exit(code=1)
+
+    if not yes:
+        if not typer.confirm(
+            f"¿Restaurar la base desde {source}? La base actual se respaldará antes.",
+            default=False,
+        ):
+            typer.echo("Restauración cancelada.")
+            raise typer.Exit(code=1)
+
+    try:
+        pre_backup = db.restore_db(source)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        typer.echo(f"No se pudo restaurar el backup: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    if pre_backup is not None:
+        typer.echo(f"Base actual respaldada en {pre_backup}")
+    typer.echo(f"✅ Base restaurada desde {source}")
+
+
+@app.command()
+def doctor():
+    """Revisa la salud de la base, backups y herramientas externas."""
+    healthy = True
+    typer.echo(f"Carpeta de datos: {config.data_dir()}")
+
+    db_path = config.db_file()
+    if db_path.exists():
+        ok, detail = db.integrity_status()
+        typer.echo(
+            f"Base de datos:    {'✅' if ok else '❌'} {db_path}  ({detail})"
+        )
+        if not ok:
+            healthy = False
+
+        version = db.schema_version()
+        typer.echo(
+            f"Esquema:          {version if version is not None else 'desconocido'}"
+        )
+        try:
+            projects = storage.load_projects()
+            typer.echo(f"Proyectos:        {len(projects)}")
+        except (OSError, sqlite3.Error) as exc:
+            typer.echo(f"Proyectos:        ❌ no se pudo leer ({exc})")
+            healthy = False
+    else:
+        typer.echo("Base de datos:    ⚠ todavía no existe")
+
+    legacy = config.legacy_json_file()
+    if legacy.exists():
+        if storage.needs_migration():
+            typer.echo(f"JSON legacy:      ⚠ pendiente de migrar ({legacy})")
+        else:
+            typer.echo(
+                f"JSON legacy:      ℹ existe pero la base ya tiene datos ({legacy})"
+            )
+    else:
+        typer.echo("JSON legacy:      ✅ no hay archivo pendiente")
+
+    items = db.list_backups()
+    if items:
+        typer.echo(
+            f"Backups:          ✅ {len(items)} (último: {items[-1].name})"
+        )
+    else:
+        typer.echo("Backups:          ⚠ todavía no hay backups")
+
+    gh_ok = github.gh_available()
+    typer.echo(
+        "gh:               "
+        + ("✅ autenticado" if gh_ok else "⚠ no disponible o sin autenticar")
+    )
+    git_ok = github.git_available()
+    typer.echo("git:              " + ("✅ instalado" if git_ok else "⚠ no instalado"))
+
+    if not healthy:
+        raise typer.Exit(code=1)
 
 
 @app.command()

@@ -19,7 +19,9 @@ Cuando se te ocurre una idea, no necesitás abrir un editor de texto ni un doc e
 - **Crear y editar** proyectos con formulario completo (título, descripción, stack, estado, links)
 - **Captura rápida por CLI** (`lazyplan new`) sin abrir la TUI
 - **Scaffolding de carpetas** — crea la estructura del proyecto (`src/`, `docs/`, `README.md`) con un atajo
-- **Integración con GitHub CLI** — crea el repositorio (público o privado) y hace el push inicial desde la TUI
+- **Integración con GitHub CLI** — crea el repositorio (público o privado) y hace el push inicial desde la TUI, con timeouts y recuperación si el push falla
+- **Backups automáticos** diarios con rotación, y comandos `backup`, `backups`, `restore` y `doctor`
+- **Borrado seguro de carpetas** — pide confirmación y mueve la carpeta a `.lazyplan-trash` en vez de destruirla
 - **Tema propio** (Onyx + Violet) sobre Textual
 - **Persistencia local** en SQLite, sin backend ni cuenta
 
@@ -79,6 +81,14 @@ lazyplan ls
 
 # Ver la carpeta de datos activa
 lazyplan where
+
+# Backups de la base
+lazyplan backup
+lazyplan backups
+lazyplan restore --latest --yes
+
+# Revisar salud de la base, backups, gh y git
+lazyplan doctor
 
 # Migrar los datos del viejo projects.json a SQLite
 lazyplan migrate
@@ -143,9 +153,9 @@ lazyplan/
 ├── README.md
 └── lazyplan/
     ├── app.py                    # App principal — tema, screens, operaciones de datos
-    ├── cli.py                    # Comandos: lazyplan / new / ls / where / migrate
+    ├── cli.py                    # Comandos: TUI, new, ls, where, migrate, backup, restore, doctor
     ├── config.py                 # Rutas de datos (default y override)
-    ├── db.py                     # Conexión y esquema SQLite
+    ├── db.py                     # Conexión, esquema, backups y restauración SQLite
     ├── sqlite_store.py           # CRUD de proyectos sobre SQLite
     ├── storage.py                # Fachada pública de persistencia
     ├── json_legacy.py            # Lectura de projects.json para migrar
@@ -158,7 +168,8 @@ lazyplan/
         ├── main.py                # Lista de proyectos
         ├── detail.py              # Vista de detalle
         ├── editor.py              # Crear / editar proyecto
-        ├── confirm_delete.py      # Modal de confirmación
+        ├── confirm_delete.py      # Modal de confirmación de proyecto
+        ├── confirm_delete_folder.py # Modal de confirmación de carpeta
         ├── folder_screen.py       # Modal para crear la carpeta del proyecto
         └── github_screen.py       # Modal para crear el repo en GitHub
 ```
@@ -184,6 +195,20 @@ lazyplan migrate --replace --yes   # reemplazar la base (respalda la DB)
 
 La migración no borra tus datos: renombra `projects.json` a `projects.json.bak-<fecha>` y, con `--replace`, antes respalda `lazyplan.db` como `lazyplan.db.bak-<fecha>`. Para volver atrás, restaurá el backup y usá la versión anterior.
 
+### Backups
+
+LazyPlan crea automáticamente un backup de la base al iniciar la TUI o al crear un proyecto con la CLI si pasó más de un día desde el último. Los backups viven en `~/.local/share/lazyplan/backups/` (o dentro de la carpeta configurada con `--data-dir`) y se rotan los 7 más recientes.
+
+```bash
+lazyplan backup              # crear uno ahora
+lazyplan backups             # listar backups automáticos
+lazyplan restore --latest --yes
+lazyplan restore ~/mi-backup.db
+lazyplan doctor              # integridad de SQLite, backups, gh y git
+```
+
+Antes de restaurar, LazyPlan valida que el archivo sea un SQLite sano con la tabla `projects` y guarda un backup `pre-restore-*.db` de la base actual para poder deshacer.
+
 ### Separar datos de producción y desarrollo
 
 Por defecto LazyPlan usa la carpeta del usuario actual, así que cada usuario tiene sus propios datos. Si querés probar cambios sin tocar tus datos reales, apuntá la app a otra carpeta con la variable `LAZYPLAN_DATA_DIR` o con la opción `--data-dir`:
@@ -206,15 +231,18 @@ La opción `--data-dir` va antes del subcomando (por ejemplo, `lazyplan --data-d
 
 Por defecto, las carpetas se crean en `~/Proyectos/<slug-del-titulo>/`, con subcarpetas `src/` y `docs/`, y un `README.md` inicial con el título y la descripción del proyecto.
 
+Borrar una carpeta pide confirmación y la mueve a `<carpeta-madre>/.lazyplan-trash/<nombre>-<fecha>/` en vez de eliminarla definitivamente. Se bloquean rutas peligrosas como la raíz, tu carpeta personal, enlaces simbólicos o una carpeta que contenga el directorio actual.
+
 ### Integración con GitHub
 
 Al presionar `ctrl+g` desde el detalle de un proyecto, LazyPlan:
 
-1. Verifica que `gh` esté instalado y autenticado
+1. Verifica en segundo plano que `gh` esté instalado y autenticado, sin congelar la TUI
 2. Te deja elegir si el repo es público o privado
-3. Crea el repositorio con `gh repo create`
-4. Si el proyecto ya tiene una carpeta local, hace `git init`, `commit` y `push` inicial automáticamente
-5. Guarda la URL del repo en el proyecto
+3. Crea el repositorio con `gh repo create` y, si hay carpeta local, usa `--source` + `--push` con `git init`, `commit` y `push` inicial
+4. Usa timeouts para `gh` y `git`, y guarda la URL real que devuelve `gh`
+5. Si el repo se creó pero el push falló, conserva la URL y permite reintentar el push en vez de volver a crear el repo
+6. Guarda la URL del repo en el proyecto
 
 Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo instalarlo y autenticarte en vez de fallar silenciosamente.
 
@@ -233,8 +261,8 @@ Si `gh` no está instalado o no está autenticado, LazyPlan te muestra cómo ins
 - [ ] Abrir el proyecto en el editor (`code .` / `zed .`) desde el detalle
 - [ ] Exportar proyectos a Markdown
 - [x] Migración a SQLite
-- [ ] Backups automáticos de la base
-- [ ] Borrado recuperable (papelera)
+- [x] Backups automáticos de la base
+- [x] Borrado recuperable (papelera)
 
 ## 📄 Licencia
 

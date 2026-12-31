@@ -138,3 +138,32 @@ def test_migrate_replace_con_yes_respalda_db(data_dir):
     assert [p.title for p in storage.load_projects()] == ["Nuevo"]
     assert list(data_dir.glob("lazyplan.db.bak-*"))
     assert list(data_dir.glob("projects.json.bak-*"))
+
+
+def test_backup_lista_y_restaura(data_dir):
+    storage.save_project(Project(title="Original"))
+
+    created = runner.invoke(app, ["backup"])
+    assert created.exit_code == 0, _output(created)
+    assert "Backup creado" in _output(created)
+
+    listed = runner.invoke(app, ["backups"])
+    assert listed.exit_code == 0, _output(listed)
+    assert "lazyplan-" in _output(listed)
+
+    storage.save_project(Project(title="Agregado"))
+    restored = runner.invoke(app, ["restore", "--latest", "--yes"])
+    assert restored.exit_code == 0, _output(restored)
+    assert [p.title for p in storage.load_projects()] == ["Original"]
+
+
+def test_doctor_revisa_base_sana(data_dir):
+    storage.save_project(Project(title="Demo"))
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0, _output(result)
+    output = _output(result)
+    assert "Base de datos:" in output
+    assert "✅" in output
+    assert "Proyectos:        1" in output

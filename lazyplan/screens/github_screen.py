@@ -3,15 +3,15 @@ Screen modal para crear un repositorio GitHub desde la TUI.
 Se abre desde la vista de detalle con ctrl+g.
 """
 
+from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical, Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Label, Static, Switch
-from textual import on, work
 
-from lazyplan.screens.base import LazyPlanModalScreen
-from lazyplan.models import Project
 from lazyplan import github
+from lazyplan.models import Project
+from lazyplan.screens.base import LazyPlanModalScreen
 
 
 class GithubScreen(LazyPlanModalScreen):
@@ -24,15 +24,14 @@ class GithubScreen(LazyPlanModalScreen):
     def __init__(self, project: Project):
         super().__init__()
         self._project = project
-        self._gh_available = github.gh_available()
+        self._gh_available: bool | None = None
 
     def compose(self) -> ComposeResult:
         p = self._project
-        available = self._gh_available
-
-        if not available:
-            yield Vertical(
-                Static("🐙  GitHub CLI no disponible", id="gh-title"),
+        yield Vertical(
+            Static("🐙  Crear repositorio en GitHub", id="gh-title"),
+            Static("Verificando GitHub CLI...", id="gh-checking"),
+            Vertical(
                 Static(
                     "gh no está instalado o no estás autenticado.\n\n"
                     "Instalá gh con:\n"
@@ -42,31 +41,54 @@ class GithubScreen(LazyPlanModalScreen):
                     "  gh auth login",
                     id="gh-error-body",
                 ),
-                Button("Cerrar  esc", variant="default", id="btn-cancel"),
-                id="gh-dialog",
-            )
-            return
-
-        yield Vertical(
-            Static("🐙  Crear repositorio en GitHub", id="gh-title"),
-            Label(f"Proyecto: [b]{p.title}[/b]", id="gh-project-label"),
-            Static(
-                f"Se creará: [b]github.com/…/{self._slug()}[/b]",
-                id="gh-slug-label",
+                id="gh-unavailable",
+            ),
+            Vertical(
+                Label(f"Proyecto: [b]{p.title}[/b]", id="gh-project-label"),
+                Static(
+                    f"Se creará: [b]github.com/…/{self._slug()}[/b]",
+                    id="gh-slug-label",
+                ),
+                Horizontal(
+                    Label("Repositorio privado", id="gh-private-label"),
+                    Switch(value=True, id="gh-private-switch"),
+                    id="gh-private-row",
+                ),
+                Static("", id="gh-status"),
+                Horizontal(
+                    Button("Crear repo  ↵", variant="primary", id="btn-create"),
+                    id="gh-buttons",
+                ),
+                id="gh-form",
             ),
             Horizontal(
-                Label("Repositorio privado", id="gh-private-label"),
-                Switch(value=True, id="gh-private-switch"),
-                id="gh-private-row",
-            ),
-            Static("", id="gh-status"),
-            Horizontal(
-                Button("Crear repo  ↵", variant="primary", id="btn-create"),
                 Button("Cancelar  esc", variant="default", id="btn-cancel"),
-                id="gh-buttons",
+                id="gh-cancel-row",
             ),
             id="gh-dialog",
         )
+
+    def on_mount(self) -> None:
+        self._check_gh()
+
+    # ── Detección de gh en background ────────────────────────────────────────
+
+    @work(thread=True)
+    def _check_gh(self) -> None:
+        available = github.gh_available()
+        try:
+            self.app.call_from_thread(self._show_availability, available)
+        except Exception:
+            pass
+
+    def _show_availability(self, available: bool) -> None:
+        try:
+            self._gh_available = available
+            self.query_one("#gh-checking", Static).display = False
+            self.query_one("#gh-form").display = available
+            self.query_one("#gh-unavailable").display = not available
+        except Exception:
+            pass
 
     def _slug(self) -> str:
         return github.to_slug(self._project.title)
@@ -91,7 +113,6 @@ class GithubScreen(LazyPlanModalScreen):
     @work(thread=True)
     def _start_create(self, private: bool) -> None:
         """Crea el repo en un thread separado para no freezar la UI."""
-        # Deshabilitar botones mientras trabaja
         self.app.call_from_thread(self._set_ui_loading, True)
 
         result = github.create_github_repo(
@@ -99,9 +120,13 @@ class GithubScreen(LazyPlanModalScreen):
             description=self._project.description[:255],
             private=private,
             folder_path=self._project.folder_path,
+            existing_url=self._project.github_url,
         )
 
-        self.app.call_from_thread(self._on_result, result)
+        try:
+            self.app.call_from_thread(self._on_result, result)
+        except Exception:
+            pass
 
     def _set_ui_loading(self, loading: bool) -> None:
         try:
@@ -119,6 +144,8 @@ class GithubScreen(LazyPlanModalScreen):
             self.action_cancel()
 
     def _on_result(self, result: "github.GitHubResult") -> None:
+        if not self.is_current:
+            return
         try:
             status = self.query_one("#gh-status", Static)
             if result.success:
@@ -130,8 +157,8 @@ class GithubScreen(LazyPlanModalScreen):
                 self._project.github_url = result.url
                 self._project.touch()
                 self.app.save_project(self._project)
-                # Cerrar después de 2 segundos
-                self.set_timer(2, self._close_if_current)
+                # Cerrar después de un momento para que se lea el mensaje
+                self.set_timer(4 if result.error else 2, self._close_if_current)
             else:
                 status.update(f"[red]❌ Error: {result.error}[/red]")
                 btn = self.query_one("#btn-create", Button)

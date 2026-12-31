@@ -46,6 +46,11 @@ def db_file() -> Path:
     return data_dir() / "lazyplan.db"
 
 
+def backups_dir() -> Path:
+    """Devuelve la carpeta donde se guardan los backups automáticos."""
+    return data_dir() / "backups"
+
+
 def is_default_location() -> bool:
     """True si la ubicación activa es la de producción por defecto."""
     return data_dir() == default_data_dir()

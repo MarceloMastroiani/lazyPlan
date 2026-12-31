@@ -250,6 +250,7 @@ Por defecto:
 ```text
 ~/.local/share/lazyplan/
 ├── lazyplan.db       ← la base nueva
+├── backups/          ← backups automáticos y pre-restore
 └── projects.json     ← el archivo viejo, si venís de una versión anterior
 ```
 
@@ -263,11 +264,14 @@ Pero podés cambiar la carpeta con:
 
 ### 4.3 `db.py`: la caja fuerte
 
-`db.py` sabe tres cosas:
+`db.py` sabe cinco cosas:
 
 1. **Abrir** una conexión a SQLite.
 2. **Crear** la tabla `projects` si no existe.
 3. **Respaldar** la base antes de una operación peligrosa.
+4. **Rotar** backups automáticos (uno por día, los 7 más recientes).
+5. **Restaurar** un backup validando integridad y guardando antes un
+   `pre-restore-*.db` de la base actual.
 
 La tabla se ve así, en simple:
 
@@ -351,20 +355,27 @@ lazyplan new -t "Mi idea" -s "Python, SQLite" --status activa
 lazyplan ls
 lazyplan where
 lazyplan migrate
+lazyplan backup
+lazyplan backups
+lazyplan restore --latest --yes
+lazyplan doctor
 ```
 
 `new` valida que el título no esté vacío y que el estado sea uno de los
 permitidos. `ls` lista. `where` muestra qué carpeta está usando. `migrate` pasa
-los datos del JSON viejo a SQLite.
+los datos del JSON viejo a SQLite. `backup`/`backups`/`restore` manejan copias
+seguras de la base y `doctor` revisa integridad, migración pendiente y las
+herramientas `gh` y `git`.
 
 ### 4.8 `app.py`: el punto de entrada de la TUI
 
 `LazyPlanApp` hace tres cosas:
 
-1. Configura el tema visual.
+1. Configura el tema visual y crea el backup automático diario.
 2. Abre `MainScreen`.
-3. Presta tres operaciones de datos:
+3. Presta cuatro operaciones de datos:
    - `load_projects()`
+   - `get_project(id)` (para refrescar el detalle)
    - `save_project(project)`
    - `delete_project(id)`
 
@@ -378,8 +389,9 @@ Cada pantalla tiene una responsabilidad:
 - `main.py`: la lista principal, con búsqueda y filtros.
 - `detail.py`: el detalle de un proyecto, en modo lectura.
 - `editor.py`: el formulario para crear o editar.
-- `confirm_delete.py`: el modal que pregunta “¿seguro?”.
-- `folder_screen.py`: el modal para crear o borrar la carpeta local.
+- `confirm_delete.py`: el modal que pregunta “¿seguro?” antes de borrar un proyecto.
+- `confirm_delete_folder.py`: el modal que pregunta “¿seguro?” antes de mandar la carpeta a la papelera.
+- `folder_screen.py`: el modal para crear o mandar la carpeta local a la papelera.
 - `github_screen.py`: el modal para crear el repositorio en GitHub.
 - `base.py`: clases base para acceder a la app de forma tipada.
 
@@ -391,9 +403,13 @@ los pide a `storage.py`.
 Estos dos archivos hacen cosas por fuera de la base:
 
 - `folders.py`: crea la carpeta del proyecto en `~/Proyectos/<slug>/` con
-  subcarpetas `src/` y `docs/`, y un `README.md`. También puede borrarla.
-- `github.py`: ejecuta `gh repo create`, y si hay carpeta local, hace
-  `git init`, `git add`, `git commit` y `git push`.
+  subcarpetas `src/` y `docs/`, y un `README.md`. Para borrarla no usa
+  `rmtree`: valida que la ruta sea segura y la mueve a `.lazyplan-trash/`
+  dentro de la misma carpeta madre.
+- `github.py`: ejecuta `gh repo create` (con `--source` y `--push` si hay
+  carpeta local), prepara `git init`, `commit` y `push`, usa timeouts,
+  desactiva prompts interactivos y reintenta el push si el repo ya existía
+  por un intento anterior.
 
 Los dos devuelven objetos de resultado (`FolderResult`, `GitHubResult`) con
 `success`, `path`/`url` y `error`. Así la pantalla puede mostrar un mensaje
@@ -840,9 +856,9 @@ lazyplan/
 ├── lazyplan/
 │   ├── __init__.py
 │   ├── app.py                    # LazyPlanApp: tema, MainScreen, datos
-│   ├── cli.py                    # new / ls / where / migrate
+│   ├── cli.py                    # new / ls / where / migrate / backup / restore / doctor
 │   ├── config.py                 # rutas de datos
-│   ├── db.py                     # conexión, esquema, backup
+│   ├── db.py                     # conexión, esquema, backups y restauración
 │   ├── sqlite_store.py           # CRUD SQLite
 │   ├── storage.py                # fachada pública
 │   ├── json_legacy.py            # lectura del JSON viejo
@@ -856,12 +872,17 @@ lazyplan/
 │       ├── detail.py
 │       ├── editor.py
 │       ├── confirm_delete.py
+│       ├── confirm_delete_folder.py
 │       ├── folder_screen.py
 │       └── github_screen.py
+├── .github/workflows/ci.yml     # tests en Python 3.11, 3.12 y 3.13
 └── tests/
     ├── test_cli.py
     ├── test_sqlite_store.py
-    └── test_screens.py
+    ├── test_screens.py
+    ├── test_folders.py
+    ├── test_backup.py
+    └── test_github.py
 ```
 
 ---
@@ -918,23 +939,28 @@ No son urgentes, pero están anotadas:
 
 1. **`needs_migration`**: hoy deja de avisar cuando la base ya tiene datos,
    aunque el JSON viejo siga existiendo. Se podría hacer más conservador.
-2. **Borrar carpeta**: el botón de `FolderScreen` borra directamente. Podría
-   pedir confirmación, igual que el borrado de proyectos.
-3. **Slug duplicado**: `folders.py` y `github.py` tienen la misma lógica para
+2. **Slug duplicado**: `folders.py` y `github.py` tienen la misma lógica para
    convertir un título en nombre de carpeta. Se podría unificar.
-4. **Commit**: los cambios están en el working tree; todavía no hay commit.
+3. **Papelera visible**: las carpetas se mueven a `.lazyplan-trash`, pero
+   todavía no hay un comando para listarlas o restaurarlas desde LazyPlan.
+4. **Runner de migraciones**: `SCHEMA_VERSION` existe, pero `init_db()` solo
+   crea la tabla; antes de sumar columnas nuevas conviene versionar pasos.
+5. **Tests de TUI**: faltan snapshots visuales y tests de filtros/búsqueda.
+
+Los puntos de la fase 0 que ya estaban anotados (confirmación al borrar
+carpeta, backups automáticos, commit) quedaron resueltos en la versión 0.2.1.
 
 ---
 
 ## 16. Resumen en 10 líneas
 
 1. La base SQLite es la única fuente de verdad.
-2. La CLI quedó completa y reparada.
+2. La CLI cubre captura, listado, migración, backups y diagnóstico.
 3. `migrate` importa el JSON viejo, lo respalda y nunca lo borra.
-4. La TUI recarga la lista al volver a la pantalla principal.
+4. La TUI recarga la lista y el detalle desde la base al volver a pantalla.
 5. Las pantallas se abren directamente, sin nombres mágicos.
-6. Borrar desde el detalle ya no deja proyectos fantasma.
+6. Borrar un proyecto o mandar una carpeta a la papelera pide confirmación.
 7. `storage.py` solo persiste; no maneja listas en memoria.
 8. Los datos de producción y desarrollo se separan con `--data-dir`.
-9. Hay 20 tests y todos pasan.
-10. No se agregaron dependencias ni se cambió el esquema de la base.
+9. Hay backups automáticos diarios con rotación, `backup`, `restore` y `doctor`.
+10. GitHub corre en workers con timeouts y sin flags deprecados; hay CI y 39 tests que pasan.

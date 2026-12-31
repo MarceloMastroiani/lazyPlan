@@ -8,7 +8,7 @@ from lazyplan.models import Project, Status
 
 def load_json_projects(path: Path) -> list[Project]:
     """Carga projects.json y lo convierte a la lista de Project."""
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     projects: list[Project] = []
 
     for raw in data:

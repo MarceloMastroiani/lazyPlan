@@ -11,6 +11,14 @@ from lazyplan.screens.folder_screen import FolderScreen
 from lazyplan.screens.github_screen import GithubScreen
 
 
+def _format_date(value: str) -> str:
+    return value[:10].replace("-", "/") if value else "—"
+
+
+def _format_links(links: list[str]) -> str:
+    return "\n".join(f"• {link}" for link in links) if links else "—"
+
+
 class DetailScreen(BaseScreen):
     """Vista de detalle de un proyecto (solo lectura)."""
 
@@ -29,9 +37,9 @@ class DetailScreen(BaseScreen):
 
     def compose(self) -> ComposeResult:
         p = self._project
-        created = p.created_at[:10].replace("-", "/") if p.created_at else "—"
-        updated = p.updated_at[:10].replace("-", "/") if p.updated_at else "—"
-        links   = "\n".join(f"• {link}" for link in p.links) if p.links else "—"
+        created = _format_date(p.created_at)
+        updated = _format_date(p.updated_at)
+        links = _format_links(p.links)
 
         yield ScrollableContainer(
             Vertical(
@@ -54,18 +62,18 @@ class DetailScreen(BaseScreen):
                     Vertical(
                         Static(" Información", classes="block-title"),
                         Static("Stack", classes="field-label"),
-                        Static(p.stack_str or "—", classes="field-value"),
+                        Static(p.stack_str or "—", classes="field-value", id="detail-stack"),
                         Static("GitHub", classes="field-label"),
-                        Static(p.github_url or "—", classes="field-value"),
+                        Static(p.github_url or "—", classes="field-value", id="detail-github"),
                         id="col-info",
                         classes="detail-col",
                     ),
                     Vertical(
                         Static(" Metadatos", classes="block-title"),
                         Static("Estado",         classes="field-label"),
-                        Static(p.status_label,   classes="field-value"),
+                        Static(p.status_label,   classes="field-value", id="detail-status"),
                         Static("Carpeta",        classes="field-label"),
-                        Static(p.folder_path or "—", classes="field-value"),
+                        Static(p.folder_path or "—", classes="field-value", id="detail-folder"),
                         id="col-meta",
                         classes="detail-col",
                     ),
@@ -83,9 +91,9 @@ class DetailScreen(BaseScreen):
                     Vertical(
                         Static(" Fechas", classes="block-title"),
                         Static("Creado",         classes="field-label"),
-                        Static(created,          classes="field-value"),
+                        Static(created,          classes="field-value", id="detail-created"),
                         Static("Editado",        classes="field-label"),
-                        Static(updated,          classes="field-value"),
+                        Static(updated,          classes="field-value", id="detail-updated"),
                         id="col-dates",
                         classes="detail-col",
                     ),
@@ -104,9 +112,36 @@ class DetailScreen(BaseScreen):
         yield Footer()
 
     def on_screen_resume(self) -> None:
-        """Cierra el detalle si el proyecto se eliminó desde el modal."""
+        """Recarga el proyecto o cierra el detalle si ya no existe."""
         if self._deleted:
             self.app.pop_screen()
+            return
+
+        project = self.lazyplan.get_project(self._project.id)
+        if project is None:
+            self.app.pop_screen()
+            return
+
+        self._project = project
+        self._refresh()
+
+    def _refresh(self) -> None:
+        """Actualiza los textos visibles con el estado actual del proyecto."""
+        p = self._project
+        self.query_one("#detail-title", Static).update(
+            f"💤 lazyplan >> {p.title}"
+        )
+        self.query_one("#status-badge", Static).update(p.status_label)
+        self.query_one("#detail-desc", Static).update(
+            p.description or "No especificado."
+        )
+        self.query_one("#detail-stack", Static).update(p.stack_str or "—")
+        self.query_one("#detail-github", Static).update(p.github_url or "—")
+        self.query_one("#detail-status", Static).update(p.status_label)
+        self.query_one("#detail-folder", Static).update(p.folder_path or "—")
+        self.query_one("#detail-links", Static).update(_format_links(p.links))
+        self.query_one("#detail-created", Static).update(_format_date(p.created_at))
+        self.query_one("#detail-updated", Static).update(_format_date(p.updated_at))
 
     def _on_delete_result(self, deleted: bool | None) -> None:
         self._deleted = bool(deleted)

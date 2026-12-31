@@ -13,6 +13,7 @@ from pathlib import Path
 
 
 from lazyplan.screens.base import LazyPlanModalScreen
+from lazyplan.screens.confirm_delete_folder import ConfirmDeleteFolderScreen
 from lazyplan.models import Project
 from lazyplan import folders
 
@@ -54,7 +55,7 @@ class FolderScreen(LazyPlanModalScreen):
             Horizontal(
                 Button("Crear carpeta  ↵", variant="primary", id="btn-create"),
                 Button("Cancelar  esc",    variant="default",  id="btn-cancel"),
-                Button("Eliminar",         variant="default",  id="btn-delete"),
+                Button("A papelera",       variant="default",  id="btn-delete"),
                 id="folder-buttons",
             ),
             id="folder-dialog",
@@ -88,6 +89,15 @@ class FolderScreen(LazyPlanModalScreen):
 
     @on(Button.Pressed, "#btn-delete")
     def on_delete(self) -> None:
+        self.app.push_screen(
+            ConfirmDeleteFolderScreen(self._project),
+            callback=self._on_delete_confirmed,
+        )
+
+    def _on_delete_confirmed(self, confirmed: bool | None) -> None:
+        if not confirmed:
+            return
+
         result = folders.delete_project_folder(
             self._project.folder_path
         )
@@ -103,9 +113,15 @@ class FolderScreen(LazyPlanModalScreen):
         self.app.save_project(self._project)
 
         self.query_one("#btn-delete", Button).display = False
+        self.query_one("#btn-create", Button).disabled = False
 
         self.query_one("#folder-status", Static).update(
-            "[green]✅ Carpeta eliminada correctamente.[/green]"
+            "[green]✅ Carpeta movida a la papelera local.[/green]"
+        )
+        self.app.notify(
+            f"Carpeta movida a: {result.trash_path}",
+            severity="information",
+            timeout=8,
         )
 
     @on(Button.Pressed, "#btn-create")

@@ -239,7 +239,8 @@ Screen {
     margin-right: 2;
 }
 /* ── Confirm delete modal ───────────────────────────────── */
-ConfirmDeleteScreen {
+ConfirmDeleteScreen,
+ConfirmDeleteFolderScreen {
     align: center middle;
 }
 #confirm-dialog {
@@ -285,6 +286,30 @@ GithubScreen {
     color: #A78BFA;
     margin-bottom: 1;
     height: 1;
+}
+
+#gh-checking {
+    color: #EDEDF0;
+    margin-bottom: 1;
+    height: 1;
+}
+
+#gh-unavailable,
+#gh-form {
+    display: none;
+}
+
+#gh-form {
+    height: auto;
+}
+
+#gh-cancel-row {
+    height: 3;
+    align: left middle;
+}
+
+#gh-cancel-row Button {
+    margin-right: 2;
 }
 
 #gh-project-label {

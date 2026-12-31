@@ -4,8 +4,8 @@ Creación de carpetas locales para los proyectos de LazyPlan.
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-import shutil
 
 
 # Carpeta base por defecto donde se crean los proyectos
@@ -14,6 +14,9 @@ DEFAULT_PROJECTS_DIR = Path.home() / "Proyectos"
 # Subcarpetas estándar que se crean dentro de la carpeta del proyecto
 DEFAULT_SUBFOLDERS = ["src", "docs"]
 
+# Carpeta oculta adonde se mueven las carpetas borradas desde la TUI
+TRASH_DIR_NAME = ".lazyplan-trash"
+
 
 @dataclass
 class FolderResult:
@@ -21,6 +24,7 @@ class FolderResult:
     path: str = ""
     created: list[str] = field(default_factory=list)
     error: str = ""
+    trash_path: str = ""
 
 
 def to_slug(title: str) -> str:
@@ -37,37 +41,86 @@ def suggested_path(title: str, base_dir: Path | str | None = None) -> Path:
     base = Path(base_dir).expanduser() if base_dir else DEFAULT_PROJECTS_DIR
     return base / to_slug(title)
 
-def delete_project_folder(folder_path: str) -> FolderResult:
-    """Elimina la carpeta del proyecto y todo su contenido."""
+def check_safe_folder_path(folder_path: str | Path) -> str:
+    """Devuelve un mensaje de error si la carpeta no es segura de borrar.
 
+    Vacío significa que se puede mover a la papelera. Se bloquean la raíz,
+    el home, directorios de primer nivel, enlaces simbólicos y la carpeta
+    que contiene el directorio de trabajo actual.
+    """
+    folder = Path(folder_path).expanduser()
+
+    if not folder.exists():
+        return "La carpeta no existe."
+    if folder.is_symlink():
+        return "La ruta es un enlace simbólico; no se elimina automáticamente."
+    if not folder.is_dir():
+        return "La ruta no corresponde a una carpeta."
+
+    resolved = folder.resolve(strict=True)
+    home = Path.home().resolve()
+    anchor = Path(resolved.anchor)
+
+    if resolved == anchor:
+        return "No se puede eliminar la raíz del sistema."
+    if resolved == home:
+        return "No se puede eliminar tu carpeta personal."
+    if resolved in home.parents:
+        return "No se puede eliminar un directorio que contiene tu carpeta personal."
+    if resolved.parent == anchor:
+        return "No se puede eliminar un directorio de primer nivel."
+    if TRASH_DIR_NAME in resolved.parts:
+        return "La carpeta ya está dentro de la papelera."
+
+    try:
+        Path.cwd().resolve().relative_to(resolved)
+    except ValueError:
+        pass
+    else:
+        return "No se puede eliminar una carpeta que contiene el directorio actual."
+
+    return ""
+
+
+def delete_project_folder(folder_path: str) -> FolderResult:
+    """Mueve la carpeta del proyecto a una papelera local recuperable.
+
+    No borra contenido de forma definitiva: la mueve a
+    ``.lazyplan-trash/`` dentro de la misma carpeta madre, con un nombre
+    único que incluye la fecha y hora.
+    """
     if not folder_path:
         return FolderResult(
             success=False,
             error="El proyecto no tiene una carpeta asociada.",
         )
 
-    folder = Path(folder_path)
+    folder = Path(folder_path).expanduser()
+    validation_error = check_safe_folder_path(folder)
+    if validation_error:
+        return FolderResult(
+            success=False,
+            path=str(folder),
+            error=validation_error,
+        )
 
     try:
-        if not folder.exists():
-            return FolderResult(
-                success=False,
-                path=str(folder),
-                error="La carpeta no existe.",
-            )
+        trash_dir = folder.parent / TRASH_DIR_NAME
+        trash_dir.mkdir(parents=True, exist_ok=True)
 
-        if not folder.is_dir():
-            return FolderResult(
-                success=False,
-                path=str(folder),
-                error="La ruta no corresponde a una carpeta.",
-            )
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        destination = trash_dir / f"{folder.name}-{stamp}"
+        suffix = 1
+        while destination.exists():
+            destination = trash_dir / f"{folder.name}-{stamp}-{suffix}"
+            suffix += 1
 
-        shutil.rmtree(folder)
+        folder.rename(destination)
 
         return FolderResult(
             success=True,
             path=str(folder),
+            trash_path=str(destination),
         )
 
     except OSError as e:
@@ -128,7 +181,7 @@ def create_project_folders(
             readme = root / "README.md"
             if not readme.exists():
                 body = f"# {title}\n\n{description}\n" if description else f"# {title}\n"
-                readme.write_text(body)
+                readme.write_text(body, encoding="utf-8")
                 created.append(str(readme))
 
         return FolderResult(success=True, path=str(root), created=created)

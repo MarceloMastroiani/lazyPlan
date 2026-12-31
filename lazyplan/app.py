@@ -1,7 +1,9 @@
+import sqlite3
+
 from textual.app import App
 from textual.theme import Theme
 
-from lazyplan import storage
+from lazyplan import db, storage
 from lazyplan.models import Project
 from lazyplan.screens.main import MainScreen
 
@@ -42,7 +44,21 @@ class LazyPlanApp(App):
     def on_mount(self) -> None:
         self.register_theme(arctic_theme)
         self.theme = "onyx-violet"
+
+        backup_error = None
+        try:
+            db.maybe_auto_backup()
+        except (OSError, sqlite3.Error) as exc:
+            backup_error = str(exc)
+
         self.push_screen(MainScreen())
+
+        if backup_error:
+            self.notify(
+                f"No se pudo crear el backup automático: {backup_error}",
+                severity="warning",
+                timeout=10,
+            )
 
         if self._needs_migration:
             self.notify(
@@ -56,6 +72,9 @@ class LazyPlanApp(App):
 
     def load_projects(self) -> list[Project]:
         return storage.load_projects()
+
+    def get_project(self, project_id: str) -> Project | None:
+        return storage.get_project(project_id)
 
     def save_project(self, project: Project) -> None:
         storage.save_project(project)
